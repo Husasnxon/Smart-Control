@@ -427,6 +427,9 @@ export interface OrderItem {
   unitPrice: number;
   unitPriceUSD?: number;
   discountPercent: number;
+  discountAmount?: number;          // Donadagi chegirma summasi (agar foizda emas, summada berilsa)
+  costPrice?: number;               // 1 dona kirim/tannarxi (so'mda)
+  costPriceUSD?: number;            // 1 dona kirim/tannarxi ($ da)
   totalPrice: number;
   hasSerialNumber: boolean;
   isService?: boolean;

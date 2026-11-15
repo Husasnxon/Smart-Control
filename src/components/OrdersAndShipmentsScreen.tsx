@@ -54,7 +54,12 @@ import {
   Navigation,
   Check,
   Minus,
-  Hash
+  Hash,
+  Eye,
+  EyeOff,
+  TrendingUp,
+  TrendingDown,
+  Percent
 } from 'lucide-react';
 import { OrderQuotationModal } from './OrderQuotationModal';
 import { HandoverModal } from './HandoverModal';
@@ -162,6 +167,9 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
   const [formCurrency, setFormCurrency] = useState<'UZS' | 'USD'>('UZS');
   const [formItems, setFormItems] = useState<OrderItem[]>([]);
   const [productSearch, setProductSearch] = useState('');
+  const [showProfitColumns, setShowProfitColumns] = useState(true);
+  const [formGeneralDiscount, setFormGeneralDiscount] = useState<number>(0);
+  const [formGeneralDiscountType, setFormGeneralDiscountType] = useState<'amount' | 'percent'>('amount');
 
   // ----------------------------------------------------
   // SHIPMENT MODAL STATE (Otgruzka & Seriya raqamlari)
@@ -220,6 +228,9 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
     setFormComment('');
     setFormCurrency(baseCurrency || 'UZS');
     setFormItems([]);
+    setFormGeneralDiscount(0);
+    setFormGeneralDiscountType('amount');
+    setShowProfitColumns(true);
     setProductSearch('');
     setIsOrderModalOpen(true);
   };
@@ -237,6 +248,13 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
     setFormComment(order.comment || '');
     setFormCurrency(order.currency || 'UZS');
     setFormItems([...order.items]);
+
+    const rowDiscounts = order.items.reduce((s, it) => s + (it.quantity * it.unitPrice - it.totalPrice), 0);
+    const extraDiscount = Math.max(0, (order.discountTotal || 0) - rowDiscounts);
+    setFormGeneralDiscount(extraDiscount);
+    setFormGeneralDiscountType('amount');
+    setShowProfitColumns(true);
+
     setProductSearch('');
     setIsOrderModalOpen(true);
   };
@@ -250,6 +268,9 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
           ? prod.retailPriceUSD
           : Number((prod.retailPrice / rate).toFixed(2)))
       : prod.retailPrice;
+
+    const costPrice = prod.costPrice || 0;
+    const costPriceUSD = prod.costPriceUSD || (exchangeRate > 0 ? Number((costPrice / exchangeRate).toFixed(2)) : 0);
 
     const existingIdx = formItems.findIndex((it) => it.productId === prod.id);
     if (existingIdx >= 0) {
@@ -267,6 +288,8 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
         unit: prod.unit,
         unitPrice: unitPrice,
         unitPriceUSD: isUSD ? unitPrice : (prod.retailPriceUSD || (exchangeRate > 0 ? Number((unitPrice / exchangeRate).toFixed(2)) : undefined)),
+        costPrice: costPrice,
+        costPriceUSD: costPriceUSD,
         discountPercent: 0,
         totalPrice: unitPrice,
         hasSerialNumber: prod.hasSerialNumber,
@@ -294,6 +317,19 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
           // USD -> UZS
           newUnitPrice = Math.round(item.unitPrice * rate);
         }
+
+        let newCostPrice = item.costPrice;
+        let newCostPriceUSD = item.costPriceUSD;
+        if (newCurr === 'USD') {
+          newCostPriceUSD = item.costPriceUSD && item.costPriceUSD > 0
+            ? item.costPriceUSD
+            : (item.costPrice ? Number((item.costPrice / rate).toFixed(2)) : 0);
+        } else {
+          newCostPrice = item.costPrice && item.costPrice > 0
+            ? item.costPrice
+            : (item.costPriceUSD ? Math.round(item.costPriceUSD * rate) : 0);
+        }
+
         const disc = (item.discountPercent || 0) / 100;
         const rawTotal = item.quantity * newUnitPrice * (1 - disc);
         const newTotal = newCurr === 'USD' ? Number(rawTotal.toFixed(2)) : Math.round(rawTotal);
@@ -302,13 +338,19 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
           ...item,
           unitPrice: newUnitPrice,
           unitPriceUSD: newCurr === 'USD' ? newUnitPrice : item.unitPriceUSD,
+          costPrice: newCostPrice,
+          costPriceUSD: newCostPriceUSD,
           totalPrice: newTotal
         };
       })
     );
   };
 
-  const handleUpdateOrderItem = (idx: number, field: 'quantity' | 'unitPrice' | 'discountPercent', val: number) => {
+  const handleUpdateOrderItem = (
+    idx: number, 
+    field: 'quantity' | 'unitPrice' | 'discountPercent' | 'costPrice' | 'costPriceUSD', 
+    val: number
+  ) => {
     setFormItems((prev) => {
       const updated = [...prev];
       const item = { ...updated[idx], [field]: val };
@@ -317,6 +359,14 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
           item.unitPriceUSD = val;
         } else {
           item.unitPriceUSD = exchangeRate > 0 ? Number((val / exchangeRate).toFixed(2)) : undefined;
+        }
+      }
+      if (field === 'costPrice') {
+        if (formCurrency === 'USD') {
+          item.costPriceUSD = val;
+        } else {
+          item.costPrice = val;
+          item.costPriceUSD = exchangeRate > 0 ? Number((val / exchangeRate).toFixed(2)) : undefined;
         }
       }
       const disc = (item.discountPercent || 0) / 100;
@@ -342,11 +392,22 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
     const isUSD = formCurrency === 'USD';
     const rate = exchangeRate > 0 ? exchangeRate : 12850;
     const selectedCust = customers.find((c) => c.id === formCustomerId);
+    
     const rawSubtotal = formItems.reduce((sum, it) => sum + it.quantity * it.unitPrice, 0);
-    const rawTotal = formItems.reduce((sum, it) => sum + it.totalPrice, 0);
+    const itemsTotal = formItems.reduce((sum, it) => sum + it.totalPrice, 0);
+    const itemDiscounts = rawSubtotal - itemsTotal;
+
+    const genDiscAmount = formGeneralDiscountType === 'percent'
+      ? (itemsTotal * (formGeneralDiscount || 0)) / 100
+      : (formGeneralDiscount || 0);
+
     const subtotal = isUSD ? Number(rawSubtotal.toFixed(2)) : Math.round(rawSubtotal);
-    const totalAmount = isUSD ? Number(rawTotal.toFixed(2)) : Math.round(rawTotal);
-    const discountTotal = isUSD ? Number((subtotal - totalAmount).toFixed(2)) : Math.round(subtotal - totalAmount);
+    const totalAmount = isUSD
+      ? Number(Math.max(0, itemsTotal - genDiscAmount).toFixed(2))
+      : Math.round(Math.max(0, itemsTotal - genDiscAmount));
+    const discountTotal = isUSD
+      ? Number((itemDiscounts + genDiscAmount).toFixed(2))
+      : Math.round(itemDiscounts + genDiscAmount);
 
     const totalAmountUSD = isUSD ? totalAmount : Number((totalAmount / rate).toFixed(2));
 
@@ -2082,150 +2143,365 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
                 )}
               </div>
 
-              {/* Items Table matching Screenshot 1 */}
-              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold text-[10px] uppercase border-b border-slate-200 dark:border-slate-700">
+              {/* Table Top Bar: Items count & Eye toggle */}
+              <div className="flex items-center justify-between px-3 py-2 bg-slate-100 dark:bg-slate-800 rounded-t-xl border border-b-0 border-slate-200 dark:border-slate-700">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Hisob-kitobdagi tovar va xizmatlar ({formItems.length} ta)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowProfitColumns(!showProfitColumns)}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
+                    showProfitColumns
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                      : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300'
+                  }`}
+                  title="Tannarx va sof foydani mijozdan yashirish yoki ko'rsatish"
+                >
+                  {showProfitColumns ? <Eye className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <EyeOff className="w-3.5 h-3.5 text-slate-400" />}
+                  <span>{showProfitColumns ? "Tannarx & Foyda (Ochiq)" : "Tannarx & Foyda (Yashiringan)"}</span>
+                </button>
+              </div>
+
+              {/* Items Table with 8 Columns in exact requested order */}
+              <div className="border border-slate-200 dark:border-slate-800 rounded-b-xl overflow-x-auto">
+                <table className="w-full text-left text-xs min-w-[700px]">
+                  <thead className="bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-bold text-[10px] uppercase border-b border-slate-200 dark:border-slate-700">
                     <tr>
-                      <th className="py-2.5 px-3">Наименование (Nomi)</th>
-                      <th className="py-2.5 px-3 text-center w-28">Количество</th>
-                      <th className="py-2.5 px-3 text-right w-36">
-                        Цена ({formCurrency === 'USD' ? '$ USD' : "so'm"})
-                      </th>
-                      <th className="py-2.5 px-3 text-center w-20">Скидка %</th>
-                      <th className="py-2.5 px-3 text-right w-36">
-                        Сумма ({formCurrency === 'USD' ? '$ USD' : "so'm"})
-                      </th>
-                      <th className="py-2.5 px-2 text-center w-10"></th>
+                      <th className="py-2.5 px-3">1. Tovar / Xizmat</th>
+                      <th className="py-2.5 px-2 text-center w-20">2. Soni</th>
+                      <th className="py-2.5 px-2 text-right w-28">3. Sotish narxi</th>
+                      <th className="py-2.5 px-2 text-center w-24">4. Skidka %</th>
+                      <th className="py-2.5 px-2 text-right w-28">5. Summa</th>
+                      {showProfitColumns && (
+                        <>
+                          <th className="py-2.5 px-2 text-right w-24 bg-amber-50/50 dark:bg-amber-950/20 text-amber-700 dark:text-amber-300">
+                            6. Tannarxi
+                          </th>
+                          <th className="py-2.5 px-2 text-right w-24 bg-emerald-50/50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300">
+                            7. Foyda (dona)
+                          </th>
+                          <th className="py-2.5 px-2 text-right w-28 bg-emerald-50/50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300 font-black">
+                            8. Foyda (jami)
+                          </th>
+                        </>
+                      )}
+                      <th className="py-2.5 px-2 text-center w-8"></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {formItems.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="py-6 text-center text-slate-400 italic">
+                        <td colSpan={showProfitColumns ? 9 : 6} className="py-6 text-center text-slate-400 italic">
                           Hozircha hisob-kitobga tovarlar qo&apos;shilmagan. Yuqoridagi qidiruv orqali tovar yoki xizmat qo&apos;shing.
                         </td>
                       </tr>
                     ) : (
-                      formItems.map((item, idx) => (
-                        <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                          <td className="py-2.5 px-3">
-                            <span className="font-bold text-slate-800 dark:text-slate-200 block">
-                              {item.productName}
-                            </span>
-                            <span className="text-[10px] text-slate-400">
-                              Birlik: {item.unit} {item.hasSerialNumber ? '• Seriya raqami bor' : ''}
-                            </span>
-                          </td>
+                      formItems.map((item, idx) => {
+                        const isUSD = formCurrency === 'USD';
+                        const rate = exchangeRate > 0 ? exchangeRate : 12850;
+                        const catalogProd = products.find((p) => p.id === item.productId);
 
-                          <td className="py-2.5 px-3 text-center">
-                            <input
-                              type="number"
-                              min={1}
-                              value={item.quantity === 0 ? '' : item.quantity}
-                              onFocus={(e) => e.target.select()}
-                              onClick={(e) => (e.target as HTMLInputElement).select()}
-                              onChange={(e) => {
-                                const val = e.target.value === '' ? 0 : parseInt(e.target.value, 10);
-                                handleUpdateOrderItem(idx, 'quantity', isNaN(val) ? 0 : val);
-                              }}
-                              onBlur={(e) => {
-                                if (item.quantity <= 0) {
-                                  handleUpdateOrderItem(idx, 'quantity', 1);
-                                }
-                              }}
-                              className="w-20 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded p-1 text-center font-bold font-mono text-xs text-slate-900 dark:white outline-none focus:ring-1 focus:ring-indigo-500"
-                            />
-                          </td>
+                        // Unit Cost
+                        const unitCost = isUSD
+                          ? (item.costPriceUSD ?? catalogProd?.costPriceUSD ?? (catalogProd?.costPrice ? Number((catalogProd.costPrice / rate).toFixed(2)) : 0))
+                          : (item.costPrice ?? catalogProd?.costPrice ?? (catalogProd?.costPriceUSD ? Math.round(catalogProd.costPriceUSD * rate) : 0));
 
-                          <td className="py-2.5 px-3 text-right">
-                            <div className="relative inline-flex items-center justify-end">
-                              {formCurrency === 'USD' && (
-                                <span className="text-xs font-bold text-slate-400 mr-1">$</span>
-                              )}
+                        // Selling price per unit after item discount
+                        const discPercent = item.discountPercent || 0;
+                        const effectiveSellPrice = item.unitPrice * (1 - discPercent / 100);
+                        const unitDiscountAmount = item.unitPrice * (discPercent / 100);
+
+                        // Profits
+                        const unitProfit = effectiveSellPrice - unitCost;
+                        const rowTotalProfit = unitProfit * item.quantity;
+
+                        return (
+                          <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                            {/* 1. Tovar / Xizmat */}
+                            <td className="py-2.5 px-3">
+                              <span className="font-bold text-slate-800 dark:text-slate-200 block">
+                                {item.productName}
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                Birlik: {item.unit} {item.hasSerialNumber ? '• S/N bor' : ''}
+                              </span>
+                            </td>
+
+                            {/* 2. Soni */}
+                            <td className="py-2.5 px-2 text-center">
                               <input
                                 type="number"
-                                step={formCurrency === 'USD' ? "0.01" : "500"}
-                                value={item.unitPrice === 0 ? '' : item.unitPrice}
-                                placeholder="0"
+                                min={1}
+                                value={item.quantity === 0 ? '' : item.quantity}
                                 onFocus={(e) => e.target.select()}
                                 onClick={(e) => (e.target as HTMLInputElement).select()}
                                 onChange={(e) => {
-                                  const val = e.target.value === '' ? 0 : parseFloat(e.target.value);
-                                  handleUpdateOrderItem(idx, 'unitPrice', isNaN(val) ? 0 : val);
+                                  const val = e.target.value === '' ? 0 : parseInt(e.target.value, 10);
+                                  handleUpdateOrderItem(idx, 'quantity', isNaN(val) ? 0 : val);
                                 }}
-                                className="w-24 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded p-1 text-right font-bold font-mono text-xs text-slate-900 dark:text-white outline-none focus:ring-1 focus:ring-indigo-500"
+                                onBlur={() => {
+                                  if (item.quantity <= 0) {
+                                    handleUpdateOrderItem(idx, 'quantity', 1);
+                                  }
+                                }}
+                                className="w-16 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded p-1 text-center font-bold font-mono text-xs text-slate-900 dark:text-white outline-none focus:ring-1 focus:ring-indigo-500"
                               />
-                            </div>
-                          </td>
+                            </td>
 
-                          <td className="py-2.5 px-3 text-center">
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              value={item.discountPercent === 0 ? '' : item.discountPercent}
-                              placeholder="0"
-                              onFocus={(e) => e.target.select()}
-                              onClick={(e) => (e.target as HTMLInputElement).select()}
-                              onChange={(e) => {
-                                const val = e.target.value === '' ? 0 : parseFloat(e.target.value);
-                                handleUpdateOrderItem(idx, 'discountPercent', isNaN(val) ? 0 : val);
-                              }}
-                              className="w-14 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded p-1 text-center font-bold font-mono text-xs text-emerald-600 outline-none focus:ring-1 focus:ring-emerald-500"
-                            />
-                          </td>
+                            {/* 3. Sotish narxi */}
+                            <td className="py-2.5 px-2 text-right">
+                              <div className="relative inline-flex items-center justify-end">
+                                {isUSD && <span className="text-xs font-bold text-slate-400 mr-0.5">$</span>}
+                                <input
+                                  type="number"
+                                  step={isUSD ? "0.01" : "500"}
+                                  value={item.unitPrice === 0 ? '' : item.unitPrice}
+                                  placeholder="0"
+                                  onFocus={(e) => e.target.select()}
+                                  onClick={(e) => (e.target as HTMLInputElement).select()}
+                                  onChange={(e) => {
+                                    const val = e.target.value === '' ? 0 : parseFloat(e.target.value);
+                                    handleUpdateOrderItem(idx, 'unitPrice', isNaN(val) ? 0 : val);
+                                  }}
+                                  className="w-20 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded p-1 text-right font-bold font-mono text-xs text-slate-900 dark:text-white outline-none focus:ring-1 focus:ring-indigo-500"
+                                />
+                              </div>
+                            </td>
 
-                          <td className="py-2.5 px-3 text-right font-bold font-mono text-slate-900 dark:text-white">
-                            {formCurrency === 'USD'
-                              ? `$${formatUSDNumber(item.totalPrice)}`
-                              : `${formatNumberWithSpaces(item.totalPrice)} so'm`}
-                          </td>
+                            {/* 4. Skidka */}
+                            <td className="py-2.5 px-2 text-center">
+                              <div className="inline-flex items-center gap-0.5">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  value={item.discountPercent === 0 ? '' : item.discountPercent}
+                                  placeholder="0"
+                                  onFocus={(e) => e.target.select()}
+                                  onClick={(e) => (e.target as HTMLInputElement).select()}
+                                  onChange={(e) => {
+                                    const val = e.target.value === '' ? 0 : parseFloat(e.target.value);
+                                    handleUpdateOrderItem(idx, 'discountPercent', isNaN(val) ? 0 : val);
+                                  }}
+                                  className="w-12 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded p-1 text-center font-bold font-mono text-xs text-emerald-600 outline-none focus:ring-1 focus:ring-emerald-500"
+                                />
+                                <span className="text-[10px] text-slate-400 font-bold">%</span>
+                              </div>
+                              {discPercent > 0 && (
+                                <span className="block text-[9px] text-slate-400 font-mono">
+                                  {isUSD ? `-$${formatUSDNumber(unitDiscountAmount)}` : `-${formatNumberWithSpaces(Math.round(unitDiscountAmount))}`}
+                                </span>
+                              )}
+                            </td>
 
-                          <td className="py-2.5 px-2 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveOrderItem(idx)}
-                              className="p-1 rounded text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))
+                            {/* 5. Summa */}
+                            <td className="py-2.5 px-2 text-right font-bold font-mono text-slate-900 dark:text-white">
+                              {isUSD ? `$${formatUSDNumber(item.totalPrice)}` : `${formatNumberWithSpaces(item.totalPrice)}`}
+                            </td>
+
+                            {/* 6. Tannarxi (optional) */}
+                            {showProfitColumns && (
+                              <td className="py-2.5 px-2 text-right bg-amber-50/20 dark:bg-amber-950/10">
+                                <div className="relative inline-flex items-center justify-end">
+                                  {isUSD && <span className="text-[10px] font-bold text-slate-400 mr-0.5">$</span>}
+                                  <input
+                                    type="number"
+                                    step={isUSD ? "0.01" : "500"}
+                                    value={unitCost === 0 ? '' : unitCost}
+                                    placeholder="0"
+                                    onFocus={(e) => e.target.select()}
+                                    onClick={(e) => (e.target as HTMLInputElement).select()}
+                                    onChange={(e) => {
+                                      const val = e.target.value === '' ? 0 : parseFloat(e.target.value);
+                                      handleUpdateOrderItem(idx, isUSD ? 'costPriceUSD' : 'costPrice', isNaN(val) ? 0 : val);
+                                    }}
+                                    className="w-18 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700/60 rounded p-1 text-right font-mono text-xs text-slate-700 dark:text-slate-300 outline-none focus:ring-1 focus:ring-amber-500"
+                                    title="Dona tannarxini tahrirlash mumkin"
+                                  />
+                                </div>
+                              </td>
+                            )}
+
+                            {/* 7. Sof foyda (donada) (optional) */}
+                            {showProfitColumns && (
+                              <td className="py-2.5 px-2 text-right font-mono bg-emerald-50/20 dark:bg-emerald-950/10">
+                                <span className={`font-bold text-xs ${unitProfit > 0 ? 'text-emerald-600 dark:text-emerald-400' : unitProfit < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'}`}>
+                                  {unitProfit > 0 ? '+' : ''}{isUSD ? `$${formatUSDNumber(unitProfit)}` : `${formatNumberWithSpaces(Math.round(unitProfit))}`}
+                                </span>
+                              </td>
+                            )}
+
+                            {/* 8. Sof foyda (umumiy) (optional) */}
+                            {showProfitColumns && (
+                              <td className="py-2.5 px-2 text-right font-mono bg-emerald-50/20 dark:bg-emerald-950/10">
+                                <span className={`font-black text-xs ${rowTotalProfit > 0 ? 'text-emerald-600 dark:text-emerald-400' : rowTotalProfit < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'}`}>
+                                  {rowTotalProfit > 0 ? '+' : ''}{isUSD ? `$${formatUSDNumber(rowTotalProfit)}` : `${formatNumberWithSpaces(Math.round(rowTotalProfit))}`}
+                                </span>
+                              </td>
+                            )}
+
+                            {/* Action */}
+                            <td className="py-2.5 px-2 text-center">
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveOrderItem(idx)}
+                                className="p-1 rounded text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                                title="Qatordan o'chirish"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
               </div>
 
-              {/* Totals Box matching Screenshot 1 */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-50 dark:bg-slate-850 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-                <div className="text-xs text-slate-500">
-                  Позиций: <strong>{formItems.length}</strong> &bull; Общее количество: <strong>{formItems.reduce((s, it) => s + it.quantity, 0)}</strong>
-                </div>
+              {/* Totals & Discounts Section */}
+              {(() => {
+                const isUSD = formCurrency === 'USD';
+                const rate = exchangeRate > 0 ? exchangeRate : 12850;
+                const rawItemsSum = formItems.reduce((s, it) => s + it.totalPrice, 0);
+                const itemsCount = formItems.reduce((s, it) => s + it.quantity, 0);
 
-                <div className="text-right space-y-1">
-                  <div className="text-xs text-slate-500">
-                    Промежуточный итог: {formCurrency === 'USD'
-                      ? `$${formatUSDNumber(formItems.reduce((s, it) => s + it.quantity * it.unitPrice, 0))}`
-                      : `${formatNumberWithSpaces(formItems.reduce((s, it) => s + it.quantity * it.unitPrice, 0))} so'm`}
-                  </div>
-                  <div className="text-lg font-black font-mono text-slate-900 dark:text-white">
-                    Общая стоимость: {formCurrency === 'USD'
-                      ? `$${formatUSDNumber(formItems.reduce((s, it) => s + it.totalPrice, 0))}`
-                      : `${formatNumberWithSpaces(formItems.reduce((s, it) => s + it.totalPrice, 0))} so'm`}
-                  </div>
-                  {exchangeRate > 0 && (
-                    <div className="text-xs font-bold text-sky-600 font-mono">
-                      {formCurrency === 'USD' ? (
-                        <span>~ {formatNumberWithSpaces(formItems.reduce((s, it) => s + it.totalPrice, 0) * exchangeRate)} so&apos;m</span>
-                      ) : (
-                        <span>~ ${formatUSDNumber(formItems.reduce((s, it) => s + it.totalPrice, 0) / exchangeRate)} USD</span>
-                      )}
+                const genDiscAmount = formGeneralDiscountType === 'percent'
+                  ? (rawItemsSum * (formGeneralDiscount || 0)) / 100
+                  : (formGeneralDiscount || 0);
+
+                const finalTotal = Math.max(0, rawItemsSum - genDiscAmount);
+
+                const totalCost = formItems.reduce((sum, it) => {
+                  const cat = products.find((p) => p.id === it.productId);
+                  const uc = isUSD
+                    ? (it.costPriceUSD ?? cat?.costPriceUSD ?? (cat?.costPrice ? Number((cat.costPrice / rate).toFixed(2)) : 0))
+                    : (it.costPrice ?? cat?.costPrice ?? (cat?.costPriceUSD ? Math.round(cat.costPriceUSD * rate) : 0));
+                  return sum + uc * it.quantity;
+                }, 0);
+
+                const totalProfit = finalTotal - totalCost;
+                const marginPercent = finalTotal > 0 ? (totalProfit / finalTotal) * 100 : 0;
+
+                return (
+                  <div className="space-y-3">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-50 dark:bg-slate-850 p-4 rounded-2xl border border-slate-200 dark:border-slate-800">
+                      
+                      {/* Left: General Order Discount & Count */}
+                      <div className="space-y-2">
+                        <div className="text-xs text-slate-500 dark:text-slate-400">
+                          Jami pozitsiyalar: <strong>{formItems.length}</strong> ta &bull; Tovar soni: <strong>{itemsCount}</strong>
+                        </div>
+
+                        {/* General Overall Discount Input */}
+                        <div className="flex items-center gap-2 p-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700">
+                          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                            Umumiy Skidka:
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            step={isUSD ? "0.01" : "500"}
+                            value={formGeneralDiscount === 0 ? '' : formGeneralDiscount}
+                            placeholder="0"
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) => setFormGeneralDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
+                            className="w-24 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-xs font-mono font-bold text-slate-900 dark:text-white outline-none focus:ring-1 focus:ring-sky-500"
+                          />
+                          <div className="flex rounded-lg overflow-hidden border border-slate-300 dark:border-slate-600 text-[10px] font-bold">
+                            <button
+                              type="button"
+                              onClick={() => setFormGeneralDiscountType('amount')}
+                              className={`px-2 py-1 transition ${formGeneralDiscountType === 'amount' ? 'bg-sky-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'}`}
+                            >
+                              {isUSD ? '$' : "so'm"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFormGeneralDiscountType('percent')}
+                              className={`px-2 py-1 transition ${formGeneralDiscountType === 'percent' ? 'bg-sky-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'}`}
+                            >
+                              %
+                            </button>
+                          </div>
+                          {genDiscAmount > 0 && (
+                            <span className="text-[11px] font-mono font-bold text-emerald-600 dark:text-emerald-400 ml-1">
+                              (-{isUSD ? `$${formatUSDNumber(genDiscAmount)}` : `${formatNumberWithSpaces(Math.round(genDiscAmount))} so'm`})
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Right: Subtotal & Final Sale Total */}
+                      <div className="text-right space-y-1">
+                        <div className="text-xs text-slate-500">
+                          Tovarlar jami: {isUSD ? `$${formatUSDNumber(rawItemsSum)}` : `${formatNumberWithSpaces(rawItemsSum)} so'm`}
+                        </div>
+                        {genDiscAmount > 0 && (
+                          <div className="text-xs text-emerald-600 font-bold">
+                            Umumiy chegirma: -{isUSD ? `$${formatUSDNumber(genDiscAmount)}` : `${formatNumberWithSpaces(Math.round(genDiscAmount))} so'm`}
+                          </div>
+                        )}
+                        <div className="text-xl font-black font-mono text-slate-900 dark:text-white">
+                          Yakuniy to&apos;lov: {isUSD ? `$${formatUSDNumber(finalTotal)}` : `${formatNumberWithSpaces(finalTotal)} so'm`}
+                        </div>
+                        {exchangeRate > 0 && (
+                          <div className="text-xs font-bold text-sky-600 font-mono">
+                            {isUSD ? (
+                              <span>~ {formatNumberWithSpaces(Math.round(finalTotal * exchangeRate))} so&apos;m</span>
+                            ) : (
+                              <span>~ ${formatUSDNumber(finalTotal / exchangeRate)} USD</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </div>
-              </div>
+
+                    {/* Bottom Profit Card (shown when showProfitColumns is true) */}
+                    {showProfitColumns && (
+                      <div className="p-3.5 bg-gradient-to-r from-emerald-50 via-teal-50 to-slate-50 dark:from-emerald-950/40 dark:via-teal-950/30 dark:to-slate-900 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div className="flex items-center gap-2">
+                          <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold">
+                            <TrendingUp className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <span className="font-extrabold text-emerald-950 dark:text-emerald-200 block">
+                              Hisob-kitob Rentabelligi (Sof Foyda)
+                            </span>
+                            <span className="text-[11px] text-emerald-800 dark:text-emerald-300">
+                              Ushbu smetadan do&apos;konga qoladigan sof daromad
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-4 flex-wrap">
+                          <div className="text-right">
+                            <span className="text-[10px] text-slate-400 block font-medium">Jami Tannarx:</span>
+                            <strong className="font-mono text-slate-700 dark:text-slate-300 text-xs">
+                              {isUSD ? `$${formatUSDNumber(totalCost)}` : `${formatNumberWithSpaces(totalCost)} so'm`}
+                            </strong>
+                          </div>
+
+                          <div className="text-right">
+                            <span className="text-[10px] text-slate-400 block font-medium">Sof Foyda:</span>
+                            <strong className={`font-mono text-sm font-black ${totalProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                              {totalProfit >= 0 ? '+' : ''}{isUSD ? `$${formatUSDNumber(totalProfit)}` : `${formatNumberWithSpaces(Math.round(totalProfit))} so'm`}
+                            </strong>
+                          </div>
+
+                          <div className="text-right pl-3 border-l border-emerald-200 dark:border-emerald-800">
+                            <span className="text-[10px] text-slate-400 block font-medium">Marja:</span>
+                            <span className={`px-2 py-0.5 rounded-full font-bold font-mono text-xs ${marginPercent >= 20 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' : marginPercent > 0 ? 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200' : 'bg-rose-100 text-rose-800 dark:bg-rose-900 dark:text-rose-200'}`}>
+                              {marginPercent.toFixed(1)}%
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Modal Bottom Actions matching Screenshot 1 */}
