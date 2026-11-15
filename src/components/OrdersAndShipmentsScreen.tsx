@@ -59,7 +59,8 @@ import {
   EyeOff,
   TrendingUp,
   TrendingDown,
-  Percent
+  Percent,
+  Wrench
 } from 'lucide-react';
 import { OrderQuotationModal } from './OrderQuotationModal';
 import { HandoverModal } from './HandoverModal';
@@ -247,7 +248,23 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
     setFormEstimatePhaseName(order.estimatePhaseName || '');
     setFormComment(order.comment || '');
     setFormCurrency(order.currency || 'UZS');
-    setFormItems([...order.items]);
+    setFormItems(
+      order.items.map((it) => {
+        const cat = products.find((p) => p.id === it.productId);
+        const isSrv = !!it.isService ||
+          !!cat?.isService ||
+          cat?.category?.toLowerCase() === 'montaj' ||
+          cat?.category?.toLowerCase()?.includes('xizmat') ||
+          it.productName.toLowerCase().includes('montaj') ||
+          it.productName.toLowerCase().includes('xizmat') ||
+          it.unit?.toLowerCase() === 'xizmat' ||
+          it.unit?.toLowerCase() === 'nuqta';
+        return {
+          ...it,
+          isService: isSrv
+        };
+      })
+    );
 
     const rowDiscounts = order.items.reduce((s, it) => s + (it.quantity * it.unitPrice - it.totalPrice), 0);
     const extraDiscount = Math.max(0, (order.discountTotal || 0) - rowDiscounts);
@@ -269,8 +286,31 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
           : Number((prod.retailPrice / rate).toFixed(2)))
       : prod.retailPrice;
 
-    const costPrice = prod.costPrice || 0;
-    const costPriceUSD = prod.costPriceUSD || (exchangeRate > 0 ? Number((costPrice / exchangeRate).toFixed(2)) : 0);
+    const isSrv = !!prod.isService ||
+      prod.category?.toLowerCase() === 'montaj' ||
+      prod.category?.toLowerCase()?.includes('xizmat') ||
+      prod.name.toLowerCase().includes('montaj') ||
+      prod.name.toLowerCase().includes('xizmat') ||
+      prod.unit?.toLowerCase() === 'xizmat' ||
+      prod.unit?.toLowerCase() === 'nuqta';
+
+    let costPrice = prod.costPrice || 0;
+    let costPriceUSD = prod.costPriceUSD || 0;
+
+    if (isSrv && costPrice === 0) {
+      if (prod.technicianWageUZS && prod.technicianWageUZS > 0) {
+        costPrice = prod.technicianWageUZS;
+      }
+    }
+    if (isSrv && costPriceUSD === 0) {
+      if (prod.technicianWageUSD && prod.technicianWageUSD > 0) {
+        costPriceUSD = prod.technicianWageUSD;
+      } else if (costPrice > 0 && rate > 0) {
+        costPriceUSD = Number((costPrice / rate).toFixed(2));
+      }
+    } else if (costPriceUSD === 0 && costPrice > 0 && rate > 0) {
+      costPriceUSD = Number((costPrice / rate).toFixed(2));
+    }
 
     const existingIdx = formItems.findIndex((it) => it.productId === prod.id);
     if (existingIdx >= 0) {
@@ -284,6 +324,7 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
       const newItem: OrderItem = {
         productId: prod.id,
         productName: prod.name,
+        category: prod.category,
         quantity: 1,
         unit: prod.unit,
         unitPrice: unitPrice,
@@ -293,7 +334,7 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
         discountPercent: 0,
         totalPrice: unitPrice,
         hasSerialNumber: prod.hasSerialNumber,
-        isService: prod.isService
+        isService: isSrv
       };
       setFormItems((prev) => [...prev, newItem]);
     }
@@ -364,10 +405,15 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
       if (field === 'costPrice') {
         if (formCurrency === 'USD') {
           item.costPriceUSD = val;
+          item.costPrice = exchangeRate > 0 ? Math.round(val * exchangeRate) : Math.round(val * 12850);
         } else {
           item.costPrice = val;
           item.costPriceUSD = exchangeRate > 0 ? Number((val / exchangeRate).toFixed(2)) : undefined;
         }
+      }
+      if (field === 'costPriceUSD') {
+        item.costPriceUSD = val;
+        item.costPrice = exchangeRate > 0 ? Math.round(val * exchangeRate) : Math.round(val * 12850);
       }
       const disc = (item.discountPercent || 0) / 100;
       const discountedPrice = item.unitPrice * (1 - disc);
@@ -2202,6 +2248,15 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
                         const rate = exchangeRate > 0 ? exchangeRate : 12850;
                         const catalogProd = products.find((p) => p.id === item.productId);
 
+                        const isItemService = !!item.isService ||
+                          !!catalogProd?.isService ||
+                          catalogProd?.category?.toLowerCase() === 'montaj' ||
+                          catalogProd?.category?.toLowerCase()?.includes('xizmat') ||
+                          item.productName.toLowerCase().includes('montaj') ||
+                          item.productName.toLowerCase().includes('xizmat') ||
+                          item.unit?.toLowerCase() === 'xizmat' ||
+                          item.unit?.toLowerCase() === 'nuqta';
+
                         // Unit Cost
                         const unitCost = isUSD
                           ? (item.costPriceUSD ?? catalogProd?.costPriceUSD ?? (catalogProd?.costPrice ? Number((catalogProd.costPrice / rate).toFixed(2)) : 0))
@@ -2220,10 +2275,21 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
                           <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
                             {/* 1. Tovar / Xizmat */}
                             <td className="py-2.5 px-3">
-                              <span className="font-bold text-slate-800 dark:text-slate-200 block">
-                                {item.productName}
-                              </span>
-                              <span className="text-[10px] text-slate-400">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {isItemService ? (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                                    <Wrench className="w-2.5 h-2.5" /> Xizmat
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300 border border-blue-300 dark:border-blue-800">
+                                    <Package className="w-2.5 h-2.5" /> Tovar
+                                  </span>
+                                )}
+                                <span className="font-bold text-slate-800 dark:text-slate-200">
+                                  {item.productName}
+                                </span>
+                              </div>
+                              <span className="text-[10px] text-slate-400 block mt-0.5">
                                 Birlik: {item.unit} {item.hasSerialNumber ? '• S/N bor' : ''}
                               </span>
                             </td>
@@ -2365,7 +2431,6 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
                 const isUSD = formCurrency === 'USD';
                 const rate = exchangeRate > 0 ? exchangeRate : 12850;
                 const rawItemsSum = formItems.reduce((s, it) => s + it.totalPrice, 0);
-                const itemsCount = formItems.reduce((s, it) => s + it.quantity, 0);
 
                 const genDiscAmount = formGeneralDiscountType === 'percent'
                   ? (rawItemsSum * (formGeneralDiscount || 0)) / 100
@@ -2373,16 +2438,59 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
 
                 const finalTotal = Math.max(0, rawItemsSum - genDiscAmount);
 
-                const totalCost = formItems.reduce((sum, it) => {
+                // Split into Products (Tovarlar) vs Services (Xizmatlar)
+                let tovarRawSum = 0;
+                let tovarCostSum = 0;
+                let tovarCount = 0;
+
+                let serviceRawSum = 0;
+                let serviceCostSum = 0;
+                let serviceCount = 0;
+
+                formItems.forEach((it) => {
                   const cat = products.find((p) => p.id === it.productId);
+                  const isSrv = !!it.isService ||
+                                !!cat?.isService ||
+                                cat?.category?.toLowerCase() === 'montaj' ||
+                                cat?.category?.toLowerCase()?.includes('xizmat') ||
+                                it.productName.toLowerCase().includes('montaj') ||
+                                it.productName.toLowerCase().includes('xizmat') ||
+                                it.unit?.toLowerCase() === 'xizmat' ||
+                                it.unit?.toLowerCase() === 'nuqta';
+
                   const uc = isUSD
                     ? (it.costPriceUSD ?? cat?.costPriceUSD ?? (cat?.costPrice ? Number((cat.costPrice / rate).toFixed(2)) : 0))
                     : (it.costPrice ?? cat?.costPrice ?? (cat?.costPriceUSD ? Math.round(cat.costPriceUSD * rate) : 0));
-                  return sum + uc * it.quantity;
-                }, 0);
 
+                  const lineCost = uc * it.quantity;
+
+                  if (isSrv) {
+                    serviceRawSum += it.totalPrice;
+                    serviceCostSum += lineCost;
+                    serviceCount += it.quantity;
+                  } else {
+                    tovarRawSum += it.totalPrice;
+                    tovarCostSum += lineCost;
+                    tovarCount += it.quantity;
+                  }
+                });
+
+                // Apportion general discount proportionally between products and services
+                const tovarGenDisc = rawItemsSum > 0 ? (tovarRawSum / rawItemsSum) * genDiscAmount : 0;
+                const serviceGenDisc = rawItemsSum > 0 ? (serviceRawSum / rawItemsSum) * genDiscAmount : 0;
+
+                const tovarFinalSum = Math.max(0, tovarRawSum - tovarGenDisc);
+                const serviceFinalSum = Math.max(0, serviceRawSum - serviceGenDisc);
+
+                const tovarProfit = tovarFinalSum - tovarCostSum;
+                const serviceProfit = serviceFinalSum - serviceCostSum;
+
+                const totalCost = tovarCostSum + serviceCostSum;
                 const totalProfit = finalTotal - totalCost;
                 const marginPercent = finalTotal > 0 ? (totalProfit / finalTotal) * 100 : 0;
+
+                const tovarMarginPercent = tovarFinalSum > 0 ? (tovarProfit / tovarFinalSum) * 100 : 0;
+                const serviceMarginPercent = serviceFinalSum > 0 ? (serviceProfit / serviceFinalSum) * 100 : (serviceProfit > 0 ? 100 : 0);
 
                 return (
                   <div className="space-y-3">
@@ -2391,7 +2499,7 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
                       {/* Left: General Order Discount & Count */}
                       <div className="space-y-2">
                         <div className="text-xs text-slate-500 dark:text-slate-400">
-                          Jami pozitsiyalar: <strong>{formItems.length}</strong> ta &bull; Tovar soni: <strong>{itemsCount}</strong>
+                          Jami pozitsiyalar: <strong>{formItems.length}</strong> ta &bull; Tovar: <strong>{tovarCount}</strong> ta{serviceCount > 0 ? <span> &bull; Xizmat: <strong>{serviceCount}</strong> ta</span> : ''}
                         </div>
 
                         {/* General Overall Discount Input */}
@@ -2436,7 +2544,7 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
                       {/* Right: Subtotal & Final Sale Total */}
                       <div className="text-right space-y-1">
                         <div className="text-xs text-slate-500">
-                          Tovarlar jami: {isUSD ? `$${formatUSDNumber(rawItemsSum)}` : `${formatNumberWithSpaces(rawItemsSum)} so'm`}
+                          Smeta jami: {isUSD ? `$${formatUSDNumber(rawItemsSum)}` : `${formatNumberWithSpaces(rawItemsSum)} so'm`}
                         </div>
                         {genDiscAmount > 0 && (
                           <div className="text-xs text-emerald-600 font-bold">
@@ -2460,41 +2568,103 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
 
                     {/* Bottom Profit Card (shown when showProfitColumns is true) */}
                     {showProfitColumns && (
-                      <div className="p-3.5 bg-gradient-to-r from-emerald-50 via-teal-50 to-slate-50 dark:from-emerald-950/40 dark:via-teal-950/30 dark:to-slate-900 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs">
-                        <div className="flex items-center gap-2">
-                          <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold">
-                            <TrendingUp className="w-4 h-4" />
+                      <div className="p-4 bg-gradient-to-br from-emerald-50/90 via-teal-50/60 to-slate-50 dark:from-emerald-950/40 dark:via-teal-950/30 dark:to-slate-900 border border-emerald-200/80 dark:border-emerald-800/60 rounded-2xl space-y-3 text-xs">
+                        {/* Title and overall margin */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/60 dark:border-emerald-800/50 pb-2.5">
+                          <div className="flex items-center gap-2">
+                            <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold shadow-sm">
+                              <TrendingUp className="w-4 h-4" />
+                            </div>
+                            <div>
+                              <span className="font-extrabold text-emerald-950 dark:text-emerald-100 text-xs block">
+                                Hisob-kitob Rentabelligi &amp; Sof Foyda Taqsimoti
+                              </span>
+                              <span className="text-[11px] text-emerald-800 dark:text-emerald-300">
+                                Ushbu smetadan do&apos;konga qoladigan sof daromad (mahsulot va xizmatlar alohida)
+                              </span>
+                            </div>
                           </div>
-                          <div>
-                            <span className="font-extrabold text-emerald-950 dark:text-emerald-200 block">
-                              Hisob-kitob Rentabelligi (Sof Foyda)
-                            </span>
-                            <span className="text-[11px] text-emerald-800 dark:text-emerald-300">
-                              Ushbu smetadan do&apos;konga qoladigan sof daromad
+
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">Umumiy Marja:</span>
+                            <span className={`px-2.5 py-0.5 rounded-full font-black font-mono text-xs shadow-sm ${
+                              marginPercent >= 20
+                                ? 'bg-emerald-600 text-white'
+                                : marginPercent > 0
+                                  ? 'bg-amber-500 text-white'
+                                  : 'bg-rose-600 text-white'
+                            }`}>
+                              {marginPercent.toFixed(1)}%
                             </span>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-4 flex-wrap">
-                          <div className="text-right">
-                            <span className="text-[10px] text-slate-400 block font-medium">Jami Tannarx:</span>
-                            <strong className="font-mono text-slate-700 dark:text-slate-300 text-xs">
-                              {isUSD ? `$${formatUSDNumber(totalCost)}` : `${formatNumberWithSpaces(totalCost)} so'm`}
-                            </strong>
+                        {/* 3 Split Cards: Mahsulot Foydasi | Xizmat Foydasi | Jami Sof Foyda */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          {/* 1. Mahsulotlar (Tovarlar) */}
+                          <div className="bg-white/95 dark:bg-slate-900/95 border border-blue-200 dark:border-blue-900/50 rounded-xl p-3 shadow-xs space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-blue-700 dark:text-blue-300">
+                                <Package className="w-3.5 h-3.5" /> Mahsulotlar Foydasi
+                              </span>
+                              <span className="text-[10px] text-slate-400 font-mono font-bold">
+                                {tovarCount} dona
+                              </span>
+                            </div>
+                            <div className="flex items-baseline justify-between pt-0.5">
+                              <span className="text-[10px] text-slate-400">Sof foyda:</span>
+                              <strong className={`font-mono text-sm font-black ${tovarProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                                {tovarProfit >= 0 ? '+' : ''}{isUSD ? `$${formatUSDNumber(tovarProfit)}` : `${formatNumberWithSpaces(Math.round(tovarProfit))} so'm`}
+                              </strong>
+                            </div>
+                            <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 pt-1.5 border-t border-slate-100 dark:border-slate-800">
+                              <span>Tannarx: <strong className="font-mono text-slate-700 dark:text-slate-300">{isUSD ? `$${formatUSDNumber(tovarCostSum)}` : `${formatNumberWithSpaces(tovarCostSum)}`}</strong></span>
+                              <span>Marja: <strong className="font-mono text-blue-600 dark:text-blue-400">{tovarMarginPercent.toFixed(1)}%</strong></span>
+                            </div>
                           </div>
 
-                          <div className="text-right">
-                            <span className="text-[10px] text-slate-400 block font-medium">Sof Foyda:</span>
-                            <strong className={`font-mono text-sm font-black ${totalProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                              {totalProfit >= 0 ? '+' : ''}{isUSD ? `$${formatUSDNumber(totalProfit)}` : `${formatNumberWithSpaces(Math.round(totalProfit))} so'm`}
-                            </strong>
+                          {/* 2. Xizmatlar (Montaj / Sozlash) */}
+                          <div className="bg-white/95 dark:bg-slate-900/95 border border-amber-200 dark:border-amber-900/50 rounded-xl p-3 shadow-xs space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-amber-700 dark:text-amber-300">
+                                <Wrench className="w-3.5 h-3.5" /> Xizmatlar Foydasi
+                              </span>
+                              <span className="text-[10px] text-slate-400 font-mono font-bold">
+                                {serviceCount} ta
+                              </span>
+                            </div>
+                            <div className="flex items-baseline justify-between pt-0.5">
+                              <span className="text-[10px] text-slate-400">Sof foyda:</span>
+                              <strong className={`font-mono text-sm font-black ${serviceProfit > 0 ? 'text-emerald-600 dark:text-emerald-400' : serviceProfit < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'}`}>
+                                {serviceProfit > 0 ? '+' : ''}{isUSD ? `$${formatUSDNumber(serviceProfit)}` : `${formatNumberWithSpaces(Math.round(serviceProfit))} so'm`}
+                              </strong>
+                            </div>
+                            <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 pt-1.5 border-t border-slate-100 dark:border-slate-800">
+                              <span>Tannarx/Usta: <strong className="font-mono text-slate-700 dark:text-slate-300">{isUSD ? `$${formatUSDNumber(serviceCostSum)}` : `${formatNumberWithSpaces(serviceCostSum)}`}</strong></span>
+                              <span>Marja: <strong className="font-mono text-amber-600 dark:text-amber-400">{serviceFinalSum > 0 ? `${serviceMarginPercent.toFixed(1)}%` : '0%'}</strong></span>
+                            </div>
                           </div>
 
-                          <div className="text-right pl-3 border-l border-emerald-200 dark:border-emerald-800">
-                            <span className="text-[10px] text-slate-400 block font-medium">Marja:</span>
-                            <span className={`px-2 py-0.5 rounded-full font-bold font-mono text-xs ${marginPercent >= 20 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' : marginPercent > 0 ? 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200' : 'bg-rose-100 text-rose-800 dark:bg-rose-900 dark:text-rose-200'}`}>
-                              {marginPercent.toFixed(1)}%
-                            </span>
+                          {/* 3. Jami Yakuniy Sof Foyda */}
+                          <div className="bg-gradient-to-br from-emerald-600 to-teal-700 text-white rounded-xl p-3 shadow-md space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-100 tracking-wide">
+                                <span>💰</span> JAMI SOF FOYDA
+                              </span>
+                              <span className="text-[10px] text-emerald-200 font-mono font-bold">
+                                {formItems.length} pozitsiya
+                              </span>
+                            </div>
+                            <div className="flex items-baseline justify-between pt-0.5">
+                              <span className="text-[10px] text-emerald-200">Toza daromad:</span>
+                              <strong className="font-mono text-base font-black text-white">
+                                {totalProfit >= 0 ? '+' : ''}{isUSD ? `$${formatUSDNumber(totalProfit)}` : `${formatNumberWithSpaces(Math.round(totalProfit))} so'm`}
+                              </strong>
+                            </div>
+                            <div className="flex items-center justify-between text-[10px] text-emerald-200 pt-1.5 border-t border-emerald-500/50">
+                              <span>Jami Tannarx: <strong className="font-mono text-white">{isUSD ? `$${formatUSDNumber(totalCost)}` : `${formatNumberWithSpaces(totalCost)}`}</strong></span>
+                              <span>Jami Marja: <strong className="font-mono text-emerald-100">{marginPercent.toFixed(1)}%</strong></span>
+                            </div>
                           </div>
                         </div>
                       </div>
