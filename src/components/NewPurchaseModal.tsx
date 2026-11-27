@@ -67,6 +67,10 @@ interface DraftPurchaseItem {
   costPriceUSD: number;    // $
   retailPrice: number;     // So'm
   retailPriceUSD: number;  // $
+  costPriceStr?: string;
+  costPriceUSDStr?: string;
+  retailPriceStr?: string;
+  retailPriceUSDStr?: string;
   hasSerialNumber: boolean;
   serialNumbers: string[];
   manualSerialInput: string;
@@ -532,6 +536,43 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
         item.retailPrice = Math.round(Number(value) * exchangeRate);
       } else if (field === 'retailPrice') {
         item.retailPriceUSD = Number((Number(value) / exchangeRate).toFixed(2));
+      }
+
+      updated[index] = item;
+      return updated;
+    });
+  };
+
+  // Safe decimal string editing for prices (prevents 0 and comma/dot cursor issues)
+  const handleUpdatePriceField = (
+    index: number,
+    field: 'costPrice' | 'costPriceUSD' | 'retailPrice' | 'retailPriceUSD',
+    rawString: string
+  ) => {
+    const sanitized = rawString.replace(',', '.');
+    if (sanitized !== '' && !/^[0-9]*\.?[0-9]*$/.test(sanitized)) {
+      return;
+    }
+
+    const strKey = `${field}Str` as const;
+    const numValue = sanitized === '' ? 0 : parseFloat(sanitized) || 0;
+
+    setItems((prev) => {
+      const updated = [...prev];
+      const item = { ...updated[index], [field]: numValue, [strKey]: rawString };
+
+      if (field === 'costPriceUSD') {
+        item.costPrice = Math.round(numValue * exchangeRate);
+        item.costPriceStr = item.costPrice > 0 ? String(item.costPrice) : '';
+      } else if (field === 'costPrice') {
+        item.costPriceUSD = Number((numValue / exchangeRate).toFixed(2));
+        item.costPriceUSDStr = item.costPriceUSD > 0 ? String(item.costPriceUSD) : '';
+      } else if (field === 'retailPriceUSD') {
+        item.retailPrice = Math.round(numValue * exchangeRate);
+        item.retailPriceStr = item.retailPrice > 0 ? String(item.retailPrice) : '';
+      } else if (field === 'retailPrice') {
+        item.retailPriceUSD = Number((numValue / exchangeRate).toFixed(2));
+        item.retailPriceUSDStr = item.retailPriceUSD > 0 ? String(item.retailPriceUSD) : '';
       }
 
       updated[index] = item;
@@ -1472,10 +1513,15 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
                                 <span className="text-[10px] font-bold text-cyan-600 dark:text-cyan-400 block mb-0.5">Kirim Tannarxi (so&apos;m):</span>
                                 <div className="relative">
                                   <input
-                                    type="number"
-                                    step="1000"
-                                    value={item.costPrice || ''}
-                                    onChange={(e) => handleUpdateItem(idx, 'costPrice', parseFloat(e.target.value) || 0)}
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={item.costPriceStr !== undefined ? item.costPriceStr : (item.costPrice === 0 ? '' : String(item.costPrice))}
+                                    onChange={(e) => handleUpdatePriceField(idx, 'costPrice', e.target.value)}
+                                    onBlur={() => {
+                                      if (item.costPriceStr && item.costPriceStr.endsWith('.')) {
+                                        handleUpdatePriceField(idx, 'costPrice', item.costPriceStr.slice(0, -1));
+                                      }
+                                    }}
                                     onFocus={(e) => e.target.select()}
                                     onClick={(e) => (e.target as HTMLInputElement).select()}
                                     placeholder="0"
@@ -1492,10 +1538,15 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
                                 <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 block mb-0.5">Sotuv Narxi (so&apos;m):</span>
                                 <div className="relative">
                                   <input
-                                    type="number"
-                                    step="1000"
-                                    value={item.retailPrice || ''}
-                                    onChange={(e) => handleUpdateItem(idx, 'retailPrice', parseFloat(e.target.value) || 0)}
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={item.retailPriceStr !== undefined ? item.retailPriceStr : (item.retailPrice === 0 ? '' : String(item.retailPrice))}
+                                    onChange={(e) => handleUpdatePriceField(idx, 'retailPrice', e.target.value)}
+                                    onBlur={() => {
+                                      if (item.retailPriceStr && item.retailPriceStr.endsWith('.')) {
+                                        handleUpdatePriceField(idx, 'retailPrice', item.retailPriceStr.slice(0, -1));
+                                      }
+                                    }}
                                     onFocus={(e) => e.target.select()}
                                     onClick={(e) => (e.target as HTMLInputElement).select()}
                                     placeholder="0"
@@ -1515,10 +1566,15 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
                                 <div className="relative">
                                   <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs font-bold text-cyan-600">$</span>
                                   <input
-                                    type="number"
-                                    step="0.01"
-                                    value={item.costPriceUSD || ''}
-                                    onChange={(e) => handleUpdateItem(idx, 'costPriceUSD', parseFloat(e.target.value) || 0)}
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={item.costPriceUSDStr !== undefined ? item.costPriceUSDStr : (item.costPriceUSD === 0 ? '' : String(item.costPriceUSD))}
+                                    onChange={(e) => handleUpdatePriceField(idx, 'costPriceUSD', e.target.value)}
+                                    onBlur={() => {
+                                      if (item.costPriceUSDStr && item.costPriceUSDStr.endsWith('.')) {
+                                        handleUpdatePriceField(idx, 'costPriceUSD', item.costPriceUSDStr.slice(0, -1));
+                                      }
+                                    }}
                                     onFocus={(e) => e.target.select()}
                                     onClick={(e) => (e.target as HTMLInputElement).select()}
                                     placeholder="0"
@@ -1536,10 +1592,15 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
                                 <div className="relative">
                                   <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs font-bold text-emerald-600">$</span>
                                   <input
-                                    type="number"
-                                    step="0.01"
-                                    value={item.retailPriceUSD || ''}
-                                    onChange={(e) => handleUpdateItem(idx, 'retailPriceUSD', parseFloat(e.target.value) || 0)}
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={item.retailPriceUSDStr !== undefined ? item.retailPriceUSDStr : (item.retailPriceUSD === 0 ? '' : String(item.retailPriceUSD))}
+                                    onChange={(e) => handleUpdatePriceField(idx, 'retailPriceUSD', e.target.value)}
+                                    onBlur={() => {
+                                      if (item.retailPriceUSDStr && item.retailPriceUSDStr.endsWith('.')) {
+                                        handleUpdatePriceField(idx, 'retailPriceUSD', item.retailPriceUSDStr.slice(0, -1));
+                                      }
+                                    }}
                                     onFocus={(e) => e.target.select()}
                                     onClick={(e) => (e.target as HTMLInputElement).select()}
                                     placeholder="0"

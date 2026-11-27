@@ -255,8 +255,11 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   const [newBarcode, setNewBarcode] = useState('');
   const [newCategory, setNewCategory] = useState(categories[0]?.name || 'Kuzatuv kameralari (CCTV)');
   const [newCostPrice, setNewCostPrice] = useState<number>(0);
+  const [newCostPriceStr, setNewCostPriceStr] = useState<string>('');
   const [newRetailPrice, setNewRetailPrice] = useState<number>(0);
+  const [newRetailPriceStr, setNewRetailPriceStr] = useState<string>('');
   const [newWholesalePrice, setNewWholesalePrice] = useState<number>(0);
+  const [newWholesalePriceStr, setNewWholesalePriceStr] = useState<string>('');
   const [newStock, setNewStock] = useState<number>(0);
   const [newUnit, setNewUnit] = useState('dona');
   const [newHasSerialNumber, setNewHasSerialNumber] = useState<boolean>(true);
@@ -274,8 +277,24 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   const [editSku, setEditSku] = useState('');
   const [editCategory, setEditCategory] = useState('');
   const [editCostPrice, setEditCostPrice] = useState<number>(0);
+  const [editCostPriceStr, setEditCostPriceStr] = useState<string>('');
   const [editRetailPrice, setEditRetailPrice] = useState<number>(0);
+  const [editRetailPriceStr, setEditRetailPriceStr] = useState<string>('');
   const [editWholesalePrice, setEditWholesalePrice] = useState<number>(0);
+  const [editWholesalePriceStr, setEditWholesalePriceStr] = useState<string>('');
+
+  // Safe decimal string change handler (supports typing 0., 0.05, comma 3,5 without cursor jump)
+  const handlePriceStringChange = (
+    raw: string,
+    setNum: (val: number) => void,
+    setStr: (s: string) => void
+  ) => {
+    const sanitized = raw.replace(',', '.');
+    if (sanitized === '' || /^[0-9]*\.?[0-9]*$/.test(sanitized)) {
+      setStr(raw);
+      setNum(sanitized === '' ? 0 : parseFloat(sanitized) || 0);
+    }
+  };
   const [editStock, setEditStock] = useState<number>(0);
   const [editMinStock, setEditMinStock] = useState<number>(2);
   const [editUnit, setEditUnit] = useState('dona');
@@ -301,7 +320,11 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
     setNewName('');
     setNewBarcode(Math.floor(100000000000 + Math.random() * 900000000000).toString());
     setNewCostPrice(0);
+    setNewCostPriceStr('');
     setNewRetailPrice(0);
+    setNewRetailPriceStr('');
+    setNewWholesalePrice(0);
+    setNewWholesalePriceStr('');
     setNewStock(0);
     setNewUnit('dona');
     setNewHasSerialNumber(false);
@@ -413,30 +436,44 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   const handleSwitchNewCurrency = (newCurr: 'UZS' | 'USD') => {
     if (newCurr === newProductCurrency) return;
     const rate = exchangeRate > 0 ? exchangeRate : 12850;
+    let nextCost = 0, nextRetail = 0, nextWS = 0;
     if (newCurr === 'USD') {
-      setNewCostPrice(newCostPrice > 0 ? Number((newCostPrice / rate).toFixed(2)) : 0);
-      setNewRetailPrice(newRetailPrice > 0 ? Number((newRetailPrice / rate).toFixed(2)) : 0);
-      setNewWholesalePrice(newWholesalePrice > 0 ? Number((newWholesalePrice / rate).toFixed(2)) : 0);
+      nextCost = newCostPrice > 0 ? Number((newCostPrice / rate).toFixed(2)) : 0;
+      nextRetail = newRetailPrice > 0 ? Number((newRetailPrice / rate).toFixed(2)) : 0;
+      nextWS = newWholesalePrice > 0 ? Number((newWholesalePrice / rate).toFixed(2)) : 0;
     } else {
-      setNewCostPrice(newCostPrice > 0 ? Math.round(newCostPrice * rate) : 0);
-      setNewRetailPrice(newRetailPrice > 0 ? Math.round(newRetailPrice * rate) : 0);
-      setNewWholesalePrice(newWholesalePrice > 0 ? Math.round(newWholesalePrice * rate) : 0);
+      nextCost = newCostPrice > 0 ? Math.round(newCostPrice * rate) : 0;
+      nextRetail = newRetailPrice > 0 ? Math.round(newRetailPrice * rate) : 0;
+      nextWS = newWholesalePrice > 0 ? Math.round(newWholesalePrice * rate) : 0;
     }
+    setNewCostPrice(nextCost);
+    setNewCostPriceStr(nextCost > 0 ? String(nextCost) : '');
+    setNewRetailPrice(nextRetail);
+    setNewRetailPriceStr(nextRetail > 0 ? String(nextRetail) : '');
+    setNewWholesalePrice(nextWS);
+    setNewWholesalePriceStr(nextWS > 0 ? String(nextWS) : '');
     setNewProductCurrency(newCurr);
   };
 
   const handleSwitchEditCurrency = (newCurr: 'UZS' | 'USD') => {
     if (newCurr === editProductCurrency) return;
     const rate = exchangeRate > 0 ? exchangeRate : 12850;
+    let nextCost = 0, nextRetail = 0, nextWS = 0;
     if (newCurr === 'USD') {
-      setEditCostPrice(editCostPrice > 0 ? Number((editCostPrice / rate).toFixed(2)) : 0);
-      setEditRetailPrice(editRetailPrice > 0 ? Number((editRetailPrice / rate).toFixed(2)) : 0);
-      setEditWholesalePrice(editWholesalePrice > 0 ? Number((editWholesalePrice / rate).toFixed(2)) : 0);
+      nextCost = editCostPrice > 0 ? Number((editCostPrice / rate).toFixed(2)) : 0;
+      nextRetail = editRetailPrice > 0 ? Number((editRetailPrice / rate).toFixed(2)) : 0;
+      nextWS = editWholesalePrice > 0 ? Number((editWholesalePrice / rate).toFixed(2)) : 0;
     } else {
-      setEditCostPrice(editCostPrice > 0 ? Math.round(editCostPrice * rate) : 0);
-      setEditRetailPrice(editRetailPrice > 0 ? Math.round(editRetailPrice * rate) : 0);
-      setEditWholesalePrice(editWholesalePrice > 0 ? Math.round(editWholesalePrice * rate) : 0);
+      nextCost = editCostPrice > 0 ? Math.round(editCostPrice * rate) : 0;
+      nextRetail = editRetailPrice > 0 ? Math.round(editRetailPrice * rate) : 0;
+      nextWS = editWholesalePrice > 0 ? Math.round(editWholesalePrice * rate) : 0;
     }
+    setEditCostPrice(nextCost);
+    setEditCostPriceStr(nextCost > 0 ? String(nextCost) : '');
+    setEditRetailPrice(nextRetail);
+    setEditRetailPriceStr(nextRetail > 0 ? String(nextRetail) : '');
+    setEditWholesalePrice(nextWS);
+    setEditWholesalePriceStr(nextWS > 0 ? String(nextWS) : '');
     setEditProductCurrency(newCurr);
   };
 
@@ -527,13 +564,21 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
     if (isUSD) {
       const costUSD = prod.costPriceUSD ?? (prod.costPrice > 0 ? Number((prod.costPrice / rate).toFixed(2)) : 0);
       const retailUSD = prod.retailPriceUSD ?? (prod.retailPrice > 0 ? Number((prod.retailPrice / rate).toFixed(2)) : 0);
+      const wsUSD = !isServiceItem && prod.wholesalePrice ? Number((prod.wholesalePrice / rate).toFixed(2)) : 0;
       setEditCostPrice(costUSD);
+      setEditCostPriceStr(costUSD > 0 ? String(costUSD) : '');
       setEditRetailPrice(retailUSD);
-      setEditWholesalePrice(!isServiceItem && prod.wholesalePrice ? Number((prod.wholesalePrice / rate).toFixed(2)) : 0);
+      setEditRetailPriceStr(retailUSD > 0 ? String(retailUSD) : '');
+      setEditWholesalePrice(wsUSD);
+      setEditWholesalePriceStr(wsUSD > 0 ? String(wsUSD) : '');
     } else {
       setEditCostPrice(prod.costPrice);
+      setEditCostPriceStr(prod.costPrice > 0 ? String(prod.costPrice) : '');
       setEditRetailPrice(prod.retailPrice);
-      setEditWholesalePrice(!isServiceItem && prod.wholesalePrice ? prod.wholesalePrice : 0);
+      setEditRetailPriceStr(prod.retailPrice > 0 ? String(prod.retailPrice) : '');
+      const wsUZS = !isServiceItem && prod.wholesalePrice ? prod.wholesalePrice : 0;
+      setEditWholesalePrice(wsUZS);
+      setEditWholesalePriceStr(wsUZS > 0 ? String(wsUZS) : '');
     }
 
     setEditStock(prod.stockQuantity);
@@ -2965,13 +3010,13 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                       Tannarx ({newProductCurrency === 'USD' ? '$ USD' : 'so\'m'}):
                     </label>
                     <input
-                      type="number"
-                      step={newProductCurrency === 'USD' ? '0.01' : '1'}
-                      value={newCostPrice === 0 ? '' : newCostPrice}
+                      type="text"
+                      inputMode="decimal"
+                      value={newCostPriceStr !== '' ? newCostPriceStr : (newCostPrice === 0 ? '' : String(newCostPrice))}
                       placeholder="0"
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setNewCostPrice(val === '' ? 0 : parseFloat(val) || 0);
+                      onChange={(e) => handlePriceStringChange(e.target.value, setNewCostPrice, setNewCostPriceStr)}
+                      onBlur={() => {
+                        if (newCostPriceStr.endsWith('.')) setNewCostPriceStr(newCostPriceStr.slice(0, -1));
                       }}
                       onFocus={(e) => e.target.select()}
                       className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-emerald-500"
@@ -2988,14 +3033,14 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                       * Sotish Narxi ({newProductCurrency === 'USD' ? '$ USD' : 'so\'m'}):
                     </label>
                     <input
-                      type="number"
-                      step={newProductCurrency === 'USD' ? '0.01' : '1'}
+                      type="text"
+                      inputMode="decimal"
                       required
-                      value={newRetailPrice === 0 ? '' : newRetailPrice}
+                      value={newRetailPriceStr !== '' ? newRetailPriceStr : (newRetailPrice === 0 ? '' : String(newRetailPrice))}
                       placeholder="0"
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setNewRetailPrice(val === '' ? 0 : parseFloat(val) || 0);
+                      onChange={(e) => handlePriceStringChange(e.target.value, setNewRetailPrice, setNewRetailPriceStr)}
+                      onBlur={() => {
+                        if (newRetailPriceStr.endsWith('.')) setNewRetailPriceStr(newRetailPriceStr.slice(0, -1));
                       }}
                       onFocus={(e) => e.target.select()}
                       className="w-full bg-white dark:bg-slate-900 border-2 border-emerald-500/50 focus:border-emerald-500 rounded-xl px-2.5 py-2 text-xs font-mono font-bold text-emerald-700 dark:text-emerald-300 outline-none"
@@ -3356,13 +3401,13 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                       Tannarx ({editProductCurrency === 'USD' ? '$ USD' : 'so\'m'}):
                     </label>
                     <input
-                      type="number"
-                      step={editProductCurrency === 'USD' ? '0.01' : '1'}
-                      value={editCostPrice === 0 ? '' : editCostPrice}
+                      type="text"
+                      inputMode="decimal"
+                      value={editCostPriceStr !== '' ? editCostPriceStr : (editCostPrice === 0 ? '' : String(editCostPrice))}
                       placeholder="0"
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setEditCostPrice(val === '' ? 0 : parseFloat(val) || 0);
+                      onChange={(e) => handlePriceStringChange(e.target.value, setEditCostPrice, setEditCostPriceStr)}
+                      onBlur={() => {
+                        if (editCostPriceStr.endsWith('.')) setEditCostPriceStr(editCostPriceStr.slice(0, -1));
                       }}
                       onFocus={(e) => e.target.select()}
                       className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-emerald-500"
@@ -3379,14 +3424,14 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                       * Sotish Narxi ({editProductCurrency === 'USD' ? '$ USD' : 'so\'m'}):
                     </label>
                     <input
-                      type="number"
-                      step={editProductCurrency === 'USD' ? '0.01' : '1'}
+                      type="text"
+                      inputMode="decimal"
                       required
-                      value={editRetailPrice === 0 ? '' : editRetailPrice}
+                      value={editRetailPriceStr !== '' ? editRetailPriceStr : (editRetailPrice === 0 ? '' : String(editRetailPrice))}
                       placeholder="0"
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setEditRetailPrice(val === '' ? 0 : parseFloat(val) || 0);
+                      onChange={(e) => handlePriceStringChange(e.target.value, setEditRetailPrice, setEditRetailPriceStr)}
+                      onBlur={() => {
+                        if (editRetailPriceStr.endsWith('.')) setEditRetailPriceStr(editRetailPriceStr.slice(0, -1));
                       }}
                       onFocus={(e) => e.target.select()}
                       className="w-full bg-white dark:bg-slate-900 border-2 border-emerald-500/50 focus:border-emerald-500 rounded-xl px-2.5 py-2 text-xs font-mono font-bold text-emerald-700 dark:text-emerald-300 outline-none"

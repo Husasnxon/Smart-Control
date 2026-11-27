@@ -47,6 +47,7 @@ import { ReceiptModal } from './ReceiptModal';
 import { CashierOrderApprovalModal } from './CashierOrderApprovalModal';
 import { formatNumberWithSpaces, formatUSDNumber, formatMoney, getNowFormatted } from '../utils/formatters';
 import { isTechnicianWithMontaj, categorizeTechniciansByBranch, getTechnicianBranchName } from '../utils/technicianUtils';
+import { getProductStockForBranch, getProductSerialsForBranch, getTotalProductStock, getTotalProductSerials } from '../utils/productUtils';
 
 interface POSScreenProps {
   products: Product[];
@@ -272,14 +273,36 @@ export const POSScreen: React.FC<POSScreenProps> = ({
     });
   }, [products, selectedCategory, searchQuery]);
 
+  // Helper to get branch-aware stock and serials
+  const getProductStockInfo = (product: Product) => {
+    const branchId = currentBranch && currentBranch.id !== 'all' ? currentBranch.id : undefined;
+    const branchStock = branchId
+      ? getProductStockForBranch(product, branchId)
+      : getTotalProductStock(product);
+    const branchSerials = branchId
+      ? getProductSerialsForBranch(product, branchId)
+      : getTotalProductSerials(product);
+
+    // If product has serials registered, use serial count; otherwise use quantity
+    const hasActiveSerials = !!product.hasSerialNumber && branchSerials.length > 0;
+    const availableStock = hasActiveSerials
+      ? branchSerials.length
+      : Math.max(0, branchStock > 0 ? branchStock : (product.stockQuantity || 0));
+
+    return {
+      branchStock,
+      branchSerials,
+      hasActiveSerials,
+      availableStock
+    };
+  };
+
   // Handle adding product to cart
   const handleProductClick = (product: Product) => {
+    const { hasActiveSerials, branchSerials, availableStock } = getProductStockInfo(product);
+
     // Strict stock check for non-service physical products
     if (!product.isService) {
-      const availableStock = product.hasSerialNumber
-        ? (product.serialNumbers?.length || 0)
-        : (product.stockQuantity || 0);
-
       if (availableStock <= 0) {
         alert(`❌ DIQQAT: «${product.name}» mahsuloti omborda tugagan (0 dona)!\n\nOmborda mavjud bo'lmagan tovarlarni sotish qat'iyan man etiladi. Tizimga avval «Prixod (Kirim Nakladnoy)» orqali kirim qiling.`);
         return;
@@ -293,10 +316,10 @@ export const POSScreen: React.FC<POSScreenProps> = ({
       }
     }
 
-    if (product.hasSerialNumber) {
+    if (hasActiveSerials) {
       const existingInCart = cart.find((item) => item.product.id === product.id);
       const usedSerials = existingInCart?.selectedSerialNumbers || [];
-      const availableSerials = (product.serialNumbers || []).filter((sn) => !usedSerials.includes(sn));
+      const availableSerials = branchSerials.filter((sn) => !usedSerials.includes(sn));
 
       if (availableSerials.length === 0) {
         alert(`❌ Ushbu seriya raqamli mahsulotning barcha seriya raqamlari savatga qo'shilgan yoki omborda qolmagan (0 dona)!`);
@@ -316,8 +339,8 @@ export const POSScreen: React.FC<POSScreenProps> = ({
   };
 
   const addStandardItemToCart = (product: Product) => {
+    const { availableStock } = getProductStockInfo(product);
     if (!product.isService) {
-      const availableStock = product.stockQuantity || 0;
       if (availableStock <= 0) {
         alert(`❌ «${product.name}» mahsuloti omborda tugagan (0 dona)! Uni sotishdan oldin Prixod qiling.`);
         return;
@@ -327,8 +350,8 @@ export const POSScreen: React.FC<POSScreenProps> = ({
     setCart((prevCart) => {
       const existing = prevCart.find((item) => item.product.id === product.id);
       if (existing) {
-        if (!product.isService && existing.quantity >= (product.stockQuantity || 0)) {
-          alert(`❌ Omborda faqat ${product.stockQuantity} ${product.unit} mavjud!`);
+        if (!product.isService && existing.quantity >= availableStock) {
+          alert(`❌ Omborda faqat ${availableStock} ${product.unit} mavjud!`);
           return prevCart;
         }
         return prevCart.map((item) =>
@@ -387,16 +410,14 @@ export const POSScreen: React.FC<POSScreenProps> = ({
     const targetItem = cart.find((item) => item.product.id === productId);
     if (!targetItem) return;
 
-    if (delta > 0 && targetItem.product.hasSerialNumber) {
+    const { hasActiveSerials, availableStock } = getProductStockInfo(targetItem.product);
+
+    if (delta > 0 && hasActiveSerials) {
       handleProductClick(targetItem.product);
       return;
     }
 
     if (delta > 0 && !targetItem.product.isService) {
-      const availableStock = targetItem.product.hasSerialNumber
-        ? (targetItem.product.serialNumbers?.length || 0)
-        : (targetItem.product.stockQuantity || 0);
-
       if (targetItem.quantity + delta > availableStock) {
         alert(`❌ Omborda faqat ${availableStock} ${targetItem.product.unit} qolgan! Ortig'ini qo'shib bo'lmaydi.`);
         return;
@@ -884,8 +905,8 @@ export const POSScreen: React.FC<POSScreenProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
             {filteredProducts.map((product) => {
               const isService = !!product.isService;
-              const hasSN = !!product.hasSerialNumber;
-              const currentStock = hasSN ? (product.serialNumbers?.length || 0) : (product.stockQuantity || 0);
+              const { hasActiveSerials, availableStock } = getProductStockInfo(product);
+              const currentStock = availableStock;
               const isOutOfStock = !isService && currentStock <= 0;
               const isLowStock = !isService && !isOutOfStock && currentStock <= product.minStockAlert;
               const priceUSD = Number((product.retailPrice / exchangeRate).toFixed(2));
@@ -914,7 +935,7 @@ export const POSScreen: React.FC<POSScreenProps> = ({
                         <div className="flex flex-col items-center justify-center text-slate-300 dark:text-slate-600">
                           {isService ? (
                             <Wrench className="w-9 h-9 text-pink-400/70" />
-                          ) : hasSN ? (
+                          ) : hasActiveSerials ? (
                             <Camera className="w-9 h-9 text-cyan-400/70" />
                           ) : (
                             <Package className="w-9 h-9 text-amber-400/70" />
@@ -946,7 +967,7 @@ export const POSScreen: React.FC<POSScreenProps> = ({
                           <span className="text-[9px] font-extrabold px-2 py-0.5 rounded-md bg-rose-600 text-white flex items-center gap-0.5 shadow-xs font-mono">
                             <AlertTriangle className="w-2.5 h-2.5" /> Tugagan (0)
                           </span>
-                        ) : hasSN ? (
+                        ) : hasActiveSerials ? (
                           <span className="text-[9px] font-bold px-2 py-0.5 rounded-md bg-cyan-600 text-white flex items-center gap-0.5 font-mono shadow-xs">
                             <Hash className="w-2.5 h-2.5" /> {currentStock} S/N
                           </span>
@@ -959,7 +980,7 @@ export const POSScreen: React.FC<POSScreenProps> = ({
                             }`}
                           >
                             {isLowStock && <AlertTriangle className="w-2.5 h-2.5" />}
-                            {product.stockQuantity} {product.unit}
+                            {currentStock} {product.unit || 'dona'}
                           </span>
                         )}
                       </div>
