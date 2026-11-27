@@ -239,10 +239,32 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
   const [items, setItems] = useState<DraftPurchaseItem[]>([]);
   const [productSearchText, setProductSearchText] = useState('');
   const [isSearchDropdownOpen, setIsSearchDropdownOpen] = useState(false);
+  const [newlyAddedItemId, setNewlyAddedItemId] = useState<string | null>(null);
 
-  // Sync initial state when modal opens or editingPurchase changes
+  // Track modal open session so background cloud sync (on window focus / Excel switch / 15s polling)
+  // NEVER wipes out unsaved items or edits while the modal is open!
+  const wasOpenRef = useRef(false);
+  const initializedKeyRef = useRef<string | null>(null);
+
+  // Sync initial state ONLY when modal opens or switches to a different invoice/product
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      initializedKeyRef.current = null;
+      return;
+    }
+
+    const sessionKey = editingPurchase
+      ? `edit:${editingPurchase.id}`
+      : `new:${initialProductId || ''}`;
+
+    if (wasOpenRef.current && initializedKeyRef.current === sessionKey) {
+      return;
+    }
+
+    wasOpenRef.current = true;
+    initializedKeyRef.current = sessionKey;
+
     const timer = setTimeout(() => {
       if (editingPurchase) {
         // Populate existing purchase data for editing
@@ -356,9 +378,11 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
       }
       setProductSearchText('');
       setIsSearchDropdownOpen(false);
+      setNewlyAddedItemId(null);
     }, 0);
     return () => clearTimeout(timer);
-  }, [isOpen, editingPurchase, initialProductId, products, baseCurrency, exchangeRate, categories, loggedInUserFormatted, currentBranch, branches]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, editingPurchase?.id, initialProductId]);
 
   // Add new custom supplier to list and select it
   const handleCreateSupplier = (e?: React.FormEvent) => {
@@ -462,8 +486,9 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
     const retailUZS = prod.retailPrice || 0;
     const retailUSD = prod.retailPriceUSD || Number((retailUZS / exchangeRate).toFixed(2));
 
+    const itemId = `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newItem: DraftPurchaseItem = {
-      id: `item-${Date.now()}-${Math.random()}`,
+      id: itemId,
       productId: prod.id,
       productName: prod.name,
       category: prod.category,
@@ -481,22 +506,24 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
       bulkPasteText: ''
     };
 
-    setItems((prev) => [...prev, newItem]);
+    setItems((prev) => [newItem, ...prev]);
+    setNewlyAddedItemId(itemId);
     setProductSearchText('');
     setIsSearchDropdownOpen(false);
   };
 
-  // Add custom non-catalog new product directly
+  // Add custom non-catalog new product directly at the TOP of the list so it's immediately visible
   const handleAddCustomNewProduct = (initialName?: string) => {
     const newSku = `SKU-${Date.now().toString().slice(-4)}`;
-    const costUSD = 25;
-    const costUZS = Math.round(costUSD * exchangeRate);
-    const retailUSD = 35;
-    const retailUZS = Math.round(retailUSD * exchangeRate);
+    const costUSD = 0;
+    const costUZS = 0;
+    const retailUSD = 0;
+    const retailUZS = 0;
+    const itemId = `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     const newItem: DraftPurchaseItem = {
-      id: `item-${Date.now()}-${Math.random()}`,
-      productId: `prod-new-${Date.now()}`,
+      id: itemId,
+      productId: `prod-new-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       productName: initialName?.trim() || 'Yangi Qurilma',
       category: categories[0]?.name || 'Kuzatuv kameralari (CCTV)',
       sku: newSku,
@@ -506,13 +533,14 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
       costPriceUSD: costUSD,
       retailPrice: retailUZS,
       retailPriceUSD: retailUSD,
-      hasSerialNumber: true,
+      hasSerialNumber: false,
       serialNumbers: [],
       manualSerialInput: '',
       isBulkPasteOpen: false,
       bulkPasteText: ''
     };
-    setItems((prev) => [...prev, newItem]);
+    setItems((prev) => [newItem, ...prev]);
+    setNewlyAddedItemId(itemId);
     setProductSearchText('');
     setIsSearchDropdownOpen(false);
   };
@@ -1455,13 +1483,23 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
                   return (
                     <div
                       key={item.id}
-                      className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-850 shadow-sm space-y-3"
+                      className={`p-3.5 rounded-xl border bg-white dark:bg-slate-850 shadow-sm space-y-3 transition ${
+                        newlyAddedItemId === item.id
+                          ? 'border-cyan-500 ring-2 ring-cyan-500/20'
+                          : 'border-slate-200 dark:border-slate-800'
+                      }`}
                     >
                       {/* Item Header & Inputs */}
                       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
                         <div className="flex-1 min-w-0">
                           <input
                             type="text"
+                            autoFocus={newlyAddedItemId === item.id}
+                            onFocus={(e) => {
+                              if (newlyAddedItemId === item.id && e.target.value === 'Yangi Qurilma') {
+                                e.target.select();
+                              }
+                            }}
                             value={item.productName}
                             onChange={(e) => handleUpdateItem(idx, 'productName', e.target.value)}
                             className="font-bold text-slate-900 dark:text-white bg-transparent border-b border-transparent hover:border-slate-300 focus:border-cyan-500 outline-none w-full text-sm"
