@@ -53,7 +53,9 @@ import {
   mapProductsForCurrentBranch, 
   adjustProductStockForBranch, 
   getProductStockForBranch,
-  transferProductStock
+  getTotalProductStock,
+  transferProductStock,
+  reconcileInventoryFromLedger
 } from '../utils/productUtils';
 import { CheckCircle2, X } from 'lucide-react';
 
@@ -119,6 +121,7 @@ export default function Home() {
   const [crmReminders, setCrmReminders] = useState<CrmReminder[]>(INITIAL_CRM_REMINDERS);
   const [branches, setBranches] = useState<Branch[]>(INITIAL_BRANCHES);
   const [currentBranchId, setCurrentBranchId] = useState<string>('branch-1');
+  const defaultBranchId = branches.find(b => b.isMain)?.id || 'branch-1';
   const [stockTransfers, setStockTransfers] = useState<StockTransfer[]>(INITIAL_STOCK_TRANSFERS);
   const [deletedProductIds, setDeletedProductIds] = useState<string[]>([]);
   const [deletedPurchaseIds, setDeletedPurchaseIds] = useState<string[]>([]);
@@ -368,22 +371,21 @@ export default function Home() {
                   const mergedSerials = Array.from(new Set([...(existing.serialNumbers || []), ...(item.serialNumbers || [])]));
                   existing.serialNumbers = mergedSerials.length > 0 ? mergedSerials : existing.serialNumbers;
                   if (existing.hasSerialNumber) {
-                    existing.stockQuantity = mergedSerials.length;
+                    existing.stockQuantity = Math.max(existing.stockQuantity || 0, (item.stockQuantity || 0), mergedSerials.length);
                   }
                 }
               }
             }
 
-            // Ensure consistency: for any product with hasSerialNumber: true, stockQuantity must strictly match serialNumbers.length
+            // Ensure consistency: services have 9999; physical products preserve positive stock
             const sanitized = deduplicated.map(p => {
               if (p.isService) {
                 return { ...p, stockQuantity: 9999 };
               }
-              if (p.hasSerialNumber) {
-                const snLen = p.serialNumbers?.length || 0;
-                return { ...p, stockQuantity: snLen };
-              }
-              return p;
+              const snLen = p.serialNumbers?.length || 0;
+              const currentStock = Math.max(0, p.stockQuantity || 0);
+              const effectiveStock = Math.max(currentStock, snLen);
+              return { ...p, stockQuantity: effectiveStock };
             });
 
             setProducts(sanitized);
@@ -756,6 +758,52 @@ export default function Home() {
           console.error("Failed to parse saved transfers", e);
         }
       }
+
+      // Auto-reconciliation on startup:
+      // If the user has active purchase invoices (e.g. 6 invoices with 1,090 items)
+      // but products stock was wiped or reset to <= 2 items, automatically heal and restore!
+      try {
+        const rawP = localStorage.getItem('sc_products');
+        const rawPu = localStorage.getItem('sc_purchases');
+        const rawR = localStorage.getItem('sc_receipts');
+        const rawSh = localStorage.getItem('sc_shipments');
+        const rawTr = localStorage.getItem('sc_stock_transfers');
+
+        if (rawP && rawPu) {
+          const parsedP: Product[] = JSON.parse(rawP);
+          const parsedPu: PurchaseInvoice[] = JSON.parse(rawPu);
+          const parsedR: SaleReceipt[] = rawR ? JSON.parse(rawR) : [];
+          const parsedSh: ShipmentOrder[] = rawSh ? JSON.parse(rawSh) : [];
+          const parsedTr: StockTransfer[] = rawTr ? JSON.parse(rawTr) : [];
+
+          const activePurchases = parsedPu.filter(p => p.status !== 'cancelled');
+          const totalPurchasedUnits = activePurchases.reduce(
+            (sum, p) => sum + (p.items || []).reduce((s, it) => s + (it.quantity || 0), 0),
+            0
+          );
+          const currentStockUnits = parsedP.reduce(
+            (sum, p) => sum + (p.isService ? 0 : (p.stockQuantity || 0)),
+            0
+          );
+
+          if (totalPurchasedUnits > 5 && (currentStockUnits <= 2 || currentStockUnits < totalPurchasedUnits * 0.1)) {
+            const { updatedProducts, reconciledCount, totalUnitsRestored } = reconcileInventoryFromLedger(
+              parsedP,
+              parsedPu,
+              parsedR,
+              parsedSh,
+              parsedTr,
+              'branch-1'
+            );
+            if (totalUnitsRestored > 0) {
+              setProducts(updatedProducts);
+              localStorage.setItem('sc_products', JSON.stringify(updatedProducts));
+            }
+          }
+        }
+      } catch (reconErr) {
+        console.warn('Auto-reconciliation startup check error', reconErr);
+      }
     } catch (e) {
       console.error("Local storage load error", e);
     } finally {
@@ -986,7 +1034,15 @@ export default function Home() {
             } else {
               const allDelProds = new Set([...deletedProductIds, ...(remote.deletedProductIds || [])]);
               const sanitizedProducts = remote.products.filter(p => !allDelProds.has(p.id));
-              setProducts(sanitizedProducts);
+
+              // Guard products: never let a stale cloud snapshot with <= 2 items overwrite a local state with real purchases/inventory
+              const localTotalStock = products.reduce((acc, p) => acc + (p.isService ? 0 : (p.stockQuantity || 0)), 0);
+              const remoteTotalStock = sanitizedProducts.reduce((acc, p) => acc + (p.isService ? 0 : (p.stockQuantity || 0)), 0);
+              if (!force && localTotalStock > 10 && remoteTotalStock <= 2) {
+                pushDataToCloudRef.current?.();
+              } else {
+                setProducts(sanitizedProducts);
+              }
             }
           }
           if (remote.serviceTickets && (!isLocalRecentlyMutated('serviceTickets') || force)) {
@@ -2734,6 +2790,28 @@ export default function Home() {
     showToast("✓ Barcha tovarlar ombor qoldig'i 0 ga tushirildi (Tozalandi)!");
   };
 
+  // Qoldiqlarni barcha kirim nakladnoylari va sotuvlar bo'yicha qayta hisoblash va tiklash
+  const handleReconcileStockFromPurchases = useCallback(() => {
+    recordLocalMutation('products');
+    const { updatedProducts, reconciledCount, totalUnitsRestored } = reconcileInventoryFromLedger(
+      products,
+      purchases,
+      receipts,
+      shipments,
+      stockTransfers,
+      defaultBranchId
+    );
+    setProducts(updatedProducts);
+    try {
+      localStorage.setItem('sc_products', JSON.stringify(updatedProducts));
+    } catch (e) {
+      console.error(e);
+    }
+    pushDataToCloud({ products: updatedProducts });
+    showToast(`✓ Nakladnoylar bo'yicha ${reconciledCount} xil mahsulot va jami ${totalUnitsRestored} dona qoldiq to'liq tiklandi!`);
+    return { count: reconciledCount, units: totalUnitsRestored };
+  }, [products, purchases, receipts, shipments, stockTransfers, defaultBranchId]);
+
   // Omborga tovar kirimi (Prixod / Nakladnoy) - Yangi qo'shish va Tahrirlash (Redakt)
   const handleSavePurchase = (invoice: PurchaseInvoice, updatedProducts: Product[]) => {
     recordLocalMutation('products');
@@ -4228,7 +4306,6 @@ export default function Home() {
   // If currentBranchId is 'all' or empty, superadmin sees all data.
   // Otherwise, filter items by item.branchId === currentBranchId (or fallback to 'branch-1' if item.branchId is undefined)
   const isBranchAll = currentBranchId === 'all';
-  const defaultBranchId = branches.find(b => b.isMain)?.id || 'branch-1';
 
   const branchFilteredProducts = useMemo(() => {
     return mapProductsForCurrentBranch(products, currentBranchId, defaultBranchId);
@@ -4503,6 +4580,7 @@ export default function Home() {
               onDeleteProduct={handleDeleteProduct}
               onUpdateStock={handleUpdateStock}
               onClearAllStock={handleClearAllStock}
+              onReconcileStockFromPurchases={handleReconcileStockFromPurchases}
               onAddProductCategory={handleAddProductCategory}
               onUpdateProductCategory={handleUpdateProductCategory}
               onDeleteProductCategory={handleDeleteProductCategory}

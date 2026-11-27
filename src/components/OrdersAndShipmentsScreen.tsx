@@ -170,6 +170,7 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
   const [productSearch, setProductSearch] = useState('');
   const [showProfitColumns, setShowProfitColumns] = useState(true);
   const [formGeneralDiscount, setFormGeneralDiscount] = useState<number>(0);
+  const [formGeneralDiscountStr, setFormGeneralDiscountStr] = useState<string>('');
   const [formGeneralDiscountType, setFormGeneralDiscountType] = useState<'amount' | 'percent'>('amount');
 
   // ----------------------------------------------------
@@ -230,6 +231,7 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
     setFormCurrency(baseCurrency || 'UZS');
     setFormItems([]);
     setFormGeneralDiscount(0);
+    setFormGeneralDiscountStr('');
     setFormGeneralDiscountType('amount');
     setShowProfitColumns(true);
     setProductSearch('');
@@ -269,6 +271,7 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
     const rowDiscounts = order.items.reduce((s, it) => s + (it.quantity * it.unitPrice - it.totalPrice), 0);
     const extraDiscount = Math.max(0, (order.discountTotal || 0) - rowDiscounts);
     setFormGeneralDiscount(extraDiscount);
+    setFormGeneralDiscountStr(extraDiscount > 0 ? String(extraDiscount) : '');
     setFormGeneralDiscountType('amount');
     setShowProfitColumns(true);
 
@@ -390,11 +393,17 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
   const handleUpdateOrderItem = (
     idx: number, 
     field: 'quantity' | 'unitPrice' | 'discountPercent' | 'costPrice' | 'costPriceUSD', 
-    val: number
+    val: number,
+    rawStr?: string
   ) => {
     setFormItems((prev) => {
       const updated = [...prev];
       const item = { ...updated[idx], [field]: val };
+      if (rawStr !== undefined) {
+        if (field === 'unitPrice') item.unitPriceStr = rawStr;
+        if (field === 'costPrice' || field === 'costPriceUSD') item.costPriceStr = rawStr;
+        if (field === 'discountPercent') item.discountPercentStr = rawStr;
+      }
       if (field === 'unitPrice') {
         if (formCurrency === 'USD') {
           item.unitPriceUSD = val;
@@ -2320,15 +2329,16 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
                               <div className="relative inline-flex items-center justify-end">
                                 {isUSD && <span className="text-xs font-bold text-slate-400 mr-0.5">$</span>}
                                 <input
-                                  type="number"
-                                  step={isUSD ? "0.01" : "500"}
-                                  value={item.unitPrice === 0 ? '' : item.unitPrice}
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={item.unitPriceStr !== undefined ? item.unitPriceStr : (item.unitPrice === 0 ? '' : item.unitPrice)}
                                   placeholder="0"
                                   onFocus={(e) => e.target.select()}
                                   onClick={(e) => (e.target as HTMLInputElement).select()}
                                   onChange={(e) => {
-                                    const val = e.target.value === '' ? 0 : parseFloat(e.target.value);
-                                    handleUpdateOrderItem(idx, 'unitPrice', isNaN(val) ? 0 : val);
+                                    const raw = e.target.value.replace(/[^0-9.,]/g, '');
+                                    const clean = parseFloat(raw.replace(',', '.'));
+                                    handleUpdateOrderItem(idx, 'unitPrice', isNaN(clean) ? 0 : clean, raw);
                                   }}
                                   className="w-20 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded p-1 text-right font-bold font-mono text-xs text-slate-900 dark:text-white outline-none focus:ring-1 focus:ring-indigo-500"
                                 />
@@ -2339,16 +2349,16 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
                             <td className="py-2.5 px-2 text-center">
                               <div className="inline-flex items-center gap-0.5">
                                 <input
-                                  type="number"
-                                  min={0}
-                                  max={100}
-                                  value={item.discountPercent === 0 ? '' : item.discountPercent}
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={item.discountPercentStr !== undefined ? item.discountPercentStr : (item.discountPercent === 0 ? '' : item.discountPercent)}
                                   placeholder="0"
                                   onFocus={(e) => e.target.select()}
                                   onClick={(e) => (e.target as HTMLInputElement).select()}
                                   onChange={(e) => {
-                                    const val = e.target.value === '' ? 0 : parseFloat(e.target.value);
-                                    handleUpdateOrderItem(idx, 'discountPercent', isNaN(val) ? 0 : val);
+                                    const raw = e.target.value.replace(/[^0-9.,]/g, '');
+                                    const clean = parseFloat(raw.replace(',', '.'));
+                                    handleUpdateOrderItem(idx, 'discountPercent', isNaN(clean) ? 0 : Math.min(100, Math.max(0, clean)), raw);
                                   }}
                                   className="w-12 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded p-1 text-center font-bold font-mono text-xs text-emerald-600 outline-none focus:ring-1 focus:ring-emerald-500"
                                 />
@@ -2372,15 +2382,16 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
                                 <div className="relative inline-flex items-center justify-end">
                                   {isUSD && <span className="text-[10px] font-bold text-slate-400 mr-0.5">$</span>}
                                   <input
-                                    type="number"
-                                    step={isUSD ? "0.01" : "500"}
-                                    value={unitCost === 0 ? '' : unitCost}
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={item.costPriceStr !== undefined ? item.costPriceStr : (unitCost === 0 ? '' : unitCost)}
                                     placeholder="0"
                                     onFocus={(e) => e.target.select()}
                                     onClick={(e) => (e.target as HTMLInputElement).select()}
                                     onChange={(e) => {
-                                      const val = e.target.value === '' ? 0 : parseFloat(e.target.value);
-                                      handleUpdateOrderItem(idx, isUSD ? 'costPriceUSD' : 'costPrice', isNaN(val) ? 0 : val);
+                                      const raw = e.target.value.replace(/[^0-9.,]/g, '');
+                                      const clean = parseFloat(raw.replace(',', '.'));
+                                      handleUpdateOrderItem(idx, isUSD ? 'costPriceUSD' : 'costPrice', isNaN(clean) ? 0 : Math.max(0, clean), raw);
                                     }}
                                     className="w-18 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700/60 rounded p-1 text-right font-mono text-xs text-slate-700 dark:text-slate-300 outline-none focus:ring-1 focus:ring-amber-500"
                                     title="Dona tannarxini tahrirlash mumkin"
@@ -2508,13 +2519,17 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
                             Umumiy Skidka:
                           </span>
                           <input
-                            type="number"
-                            min={0}
-                            step={isUSD ? "0.01" : "500"}
-                            value={formGeneralDiscount === 0 ? '' : formGeneralDiscount}
+                            type="text"
+                            inputMode="decimal"
+                            value={formGeneralDiscountStr !== '' ? formGeneralDiscountStr : (formGeneralDiscount === 0 ? '' : formGeneralDiscount)}
                             placeholder="0"
                             onFocus={(e) => e.target.select()}
-                            onChange={(e) => setFormGeneralDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
+                            onChange={(e) => {
+                              const raw = e.target.value.replace(/[^0-9.,]/g, '');
+                              setFormGeneralDiscountStr(raw);
+                              const clean = parseFloat(raw.replace(',', '.'));
+                              setFormGeneralDiscount(isNaN(clean) ? 0 : Math.max(0, clean));
+                            }}
                             className="w-24 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-xs font-mono font-bold text-slate-900 dark:text-white outline-none focus:ring-1 focus:ring-sky-500"
                           />
                           <div className="flex rounded-lg overflow-hidden border border-slate-300 dark:border-slate-600 text-[10px] font-bold">

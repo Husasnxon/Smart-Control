@@ -49,7 +49,8 @@ import {
   ArrowLeftRight,
   Sliders,
   CheckSquare,
-  Square
+  Square,
+  RefreshCw
 } from 'lucide-react';
 import { exportProductsToExcel, exportPurchasesToExcel } from '../utils/excel';
 import { ExcelImportModal } from './ExcelImportModal';
@@ -74,6 +75,7 @@ interface InventoryScreenProps {
   onDeleteProduct: (productId: string) => void;
   onUpdateStock: (productId: string, newStock: number) => void;
   onClearAllStock?: () => void;
+  onReconcileStockFromPurchases?: () => { count: number; units: number };
   onAddProductCategory: (category: ProductCategory) => void;
   onUpdateProductCategory: (categoryId: string, newName: string, newDesc?: string) => void;
   onDeleteProductCategory: (categoryId: string) => void;
@@ -102,6 +104,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   onDeleteProduct,
   onUpdateStock,
   onClearAllStock,
+  onReconcileStockFromPurchases,
   onAddProductCategory,
   onUpdateProductCategory,
   onDeleteProductCategory,
@@ -1252,6 +1255,23 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                   <span>S/N Nazoratini Sozlash</span>
                 </button>
 
+                {onReconcileStockFromPurchases && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const activePurchasesCount = (purchases || []).filter(p => p.status !== 'cancelled').length;
+                      if (window.confirm(`DIQQAT: Hozirgi barcha qabul qilingan kirim nakladnoylari (${activePurchasesCount} ta) va sotuvlar bo'yicha tovar qoldiqlari qayta hisoblanadi va to'liq tiklanadi.\n\n• Nakladnoylarda kiritilgan barcha tovarlar va ularning miqdorlari tegishli filial omborlariga qaytariladi.\n• Barcha narxlar va seriya raqamlari sinxronlashtiriladi.\n\nDavom etasizmi?`)) {
+                        onReconcileStockFromPurchases();
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 transition flex items-center gap-1.5 shrink-0 shadow-xs"
+                    title="Kirim nakladnoylari va sotuvlar bo'yicha qoldiqlarni to'liq qayta hisoblab tiklash"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Nakladnoylar bo&apos;yicha Qoldiqlarni Tiklash</span>
+                  </button>
+                )}
+
                 {onClearAllStock && (
                   <button
                     type="button"
@@ -1287,6 +1307,29 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
               ))}
             </div>
           </div>
+
+          {/* Recovery Banner if purchases exist but stock is unexpectedly low */}
+          {totalPhysicalUnits <= 2 && (purchases || []).filter(p => p.status !== 'cancelled').length > 0 && onReconcileStockFromPurchases && (
+            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700/60 p-3.5 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2.5 text-amber-900 dark:text-amber-200">
+                <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+                <div>
+                  <span className="font-bold">Eslatma:</span> Tizimda {(purchases || []).filter(p => p.status !== 'cancelled').length} ta kirim nakladnoyi mavjud, ammo tovarlar jadvalidagi qoldiq hisobi kam ko&apos;rinmoqda.
+                  <span className="block text-[11px] text-amber-700 dark:text-amber-300 mt-0.5">
+                    Kiritilgan nakladnoylar bo&apos;yicha barcha tovarlar va filial qoldiqlarini 1 ta tugma orqali to&apos;liq tiklashingiz mumkin.
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onReconcileStockFromPurchases()}
+                className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center gap-2 shrink-0 shadow-md transition active:scale-95"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Qoldiqlarni Nakladnoylardan Qayta Hisoblash</span>
+              </button>
+            </div>
+          )}
 
           {/* Stock Table */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">

@@ -435,6 +435,9 @@ export interface OrderItem {
   isService?: boolean;
   selectedSerialNumbers?: string[]; // Otgruzkada kiritiladigan / tanlanadigan S/N lar
   returnedQuantity?: number;        // Vozvrat qilingan tovar soni
+  unitPriceStr?: string;
+  costPriceStr?: string;
+  discountPercentStr?: string;
 }
 
 export interface CustomerOrder {

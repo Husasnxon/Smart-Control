@@ -304,7 +304,12 @@ export const POSScreen: React.FC<POSScreenProps> = ({
     // Strict stock check for non-service physical products
     if (!product.isService) {
       if (availableStock <= 0) {
-        alert(`❌ DIQQAT: «${product.name}» mahsuloti omborda tugagan (0 dona)!\n\nOmborda mavjud bo'lmagan tovarlarni sotish qat'iyan man etiladi. Tizimga avval «Prixod (Kirim Nakladnoy)» orqali kirim qiling.`);
+        const totalOther = getTotalProductStock(product);
+        if (totalOther > 0 && currentBranch && currentBranch.id !== 'all') {
+          alert(`ℹ️ DIQQAT: «${product.name}» mahsuloti tanlangan «${currentBranch.name}» filialida mavjud emas (0 dona)!\n\nLekin boshqa filial(lar)da jami ${totalOther} ${product.unit || 'dona'} mavjud.\n\nUni ushbu filialga o'tkazish uchun «Filiallararo Peremesheniya» qiling yoki yuqori panelda «Barcha Filiallar»ni tanlang.`);
+        } else {
+          alert(`❌ DIQQAT: «${product.name}» mahsuloti omborda tugagan (0 dona)!\n\nOmborda mavjud bo'lmagan tovarlarni sotish qat'iyan man etiladi. Tizimga avval «Prixod (Kirim Nakladnoy)» orqali kirim qiling.`);
+        }
         return;
       }
 
@@ -342,7 +347,12 @@ export const POSScreen: React.FC<POSScreenProps> = ({
     const { availableStock } = getProductStockInfo(product);
     if (!product.isService) {
       if (availableStock <= 0) {
-        alert(`❌ «${product.name}» mahsuloti omborda tugagan (0 dona)! Uni sotishdan oldin Prixod qiling.`);
+        const totalOther = getTotalProductStock(product);
+        if (totalOther > 0 && currentBranch && currentBranch.id !== 'all') {
+          alert(`ℹ️ «${product.name}» mahsuloti «${currentBranch.name}» filialida mavjud emas (0 dona), lekin boshqa filialda ${totalOther} ${product.unit || 'dona'} bor.`);
+        } else {
+          alert(`❌ «${product.name}» mahsuloti omborda tugagan (0 dona)! Uni sotishdan oldin Prixod qiling.`);
+        }
         return;
       }
     }
@@ -909,6 +919,8 @@ export const POSScreen: React.FC<POSScreenProps> = ({
               const currentStock = availableStock;
               const isOutOfStock = !isService && currentStock <= 0;
               const isLowStock = !isService && !isOutOfStock && currentStock <= product.minStockAlert;
+              const totalAllBranches = getTotalProductStock(product);
+              const hasStockInOtherBranch = isOutOfStock && totalAllBranches > 0 && currentBranch && currentBranch.id !== 'all';
               const priceUSD = Number((product.retailPrice / exchangeRate).toFixed(2));
 
               return (
@@ -945,10 +957,21 @@ export const POSScreen: React.FC<POSScreenProps> = ({
 
                       {/* Out of stock dark overlay */}
                       {isOutOfStock && (
-                        <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-2 z-10">
-                          <span className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-black uppercase tracking-wider shadow-md">
-                            Omborda Tugagan
-                          </span>
+                        <div className="absolute inset-0 bg-slate-900/65 backdrop-blur-[1px] flex flex-col items-center justify-center p-2 z-10 text-center">
+                          {hasStockInOtherBranch ? (
+                            <>
+                              <span className="px-2 py-0.5 rounded bg-amber-600 text-white text-[9px] font-black uppercase tracking-wider shadow-md mb-1">
+                                Shu Filialda (0)
+                              </span>
+                              <span className="text-[10px] text-amber-200 font-bold bg-black/50 px-2 py-0.5 rounded border border-amber-500/30">
+                                Boshqa filialda: {totalAllBranches} {product.unit || 'dona'}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-black uppercase tracking-wider shadow-md">
+                              Omborda Tugagan
+                            </span>
+                          )}
                         </div>
                       )}
 
