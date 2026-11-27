@@ -16,6 +16,7 @@ import {
   Branch,
   StockTransfer
 } from '@/types';
+import { reconcileInventoryFromLedger } from '@/utils/productUtils';
 
 // Server-side shared storage across client devices
 interface SyncStore {
@@ -58,6 +59,27 @@ export async function GET(req: NextRequest) {
       data: null,
       message: 'No central sync data yet.'
     });
+  }
+
+  // Server-side reconciliation:
+  // If purchases exist in store, ensure products match purchased quantities across branches
+  if (store.purchases && Array.isArray(store.purchases) && store.purchases.length > 0 && store.products && Array.isArray(store.products)) {
+    const activePurchases = store.purchases.filter(p => p.status !== 'cancelled');
+    const totalPurchased = activePurchases.reduce((s, p) => s + (p.items || []).reduce((q, it) => q + (it.quantity || 0), 0), 0);
+    const totalPhysicalStock = store.products.reduce((s, p) => s + (p.isService ? 0 : (p.stockQuantity || 0)), 0);
+
+    if (totalPurchased > 5 && (totalPhysicalStock <= 2 || totalPhysicalStock < totalPurchased * 0.1)) {
+      const { updatedProducts } = reconcileInventoryFromLedger(
+        store.products,
+        store.purchases,
+        store.receipts || [],
+        store.shipments || [],
+        store.stockTransfers || [],
+        'branch-1'
+      );
+      store.products = updatedProducts;
+      store.timestamp = Date.now();
+    }
   }
 
   // Bandwidth optimization: If client already has the latest timestamp, do not transfer full payload
@@ -134,6 +156,25 @@ export async function POST(req: NextRequest) {
         deletedPurchaseIds: mergedDeletedPurchases,
         timestamp: Date.now()
       };
+    }
+
+    // Server-side reconciliation on save
+    if (updatedStore.purchases && Array.isArray(updatedStore.purchases) && updatedStore.purchases.length > 0 && updatedStore.products && Array.isArray(updatedStore.products)) {
+      const activePurchases = updatedStore.purchases.filter(p => p.status !== 'cancelled');
+      const totalPurchased = activePurchases.reduce((s, p) => s + (p.items || []).reduce((q, it) => q + (it.quantity || 0), 0), 0);
+      const totalPhysicalStock = updatedStore.products.reduce((s, p) => s + (p.isService ? 0 : (p.stockQuantity || 0)), 0);
+
+      if (totalPurchased > 5 && (totalPhysicalStock <= 2 || totalPhysicalStock < totalPurchased * 0.1)) {
+        const { updatedProducts } = reconcileInventoryFromLedger(
+          updatedStore.products,
+          updatedStore.purchases,
+          updatedStore.receipts || [],
+          updatedStore.shipments || [],
+          updatedStore.stockTransfers || [],
+          'branch-1'
+        );
+        updatedStore.products = updatedProducts;
+      }
     }
 
     globalThis.__smartControlSyncStore = updatedStore;

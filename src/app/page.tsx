@@ -1033,16 +1033,28 @@ export default function Home() {
               pushDataToCloudRef.current?.();
             } else {
               const allDelProds = new Set([...deletedProductIds, ...(remote.deletedProductIds || [])]);
-              const sanitizedProducts = remote.products.filter(p => !allDelProds.has(p.id));
+              let sanitizedProducts = remote.products.filter(p => !allDelProds.has(p.id));
 
-              // Guard products: never let a stale cloud snapshot with <= 2 items overwrite a local state with real purchases/inventory
-              const localTotalStock = products.reduce((acc, p) => acc + (p.isService ? 0 : (p.stockQuantity || 0)), 0);
-              const remoteTotalStock = sanitizedProducts.reduce((acc, p) => acc + (p.isService ? 0 : (p.stockQuantity || 0)), 0);
-              if (!force && localTotalStock > 10 && remoteTotalStock <= 2) {
-                pushDataToCloudRef.current?.();
-              } else {
-                setProducts(sanitizedProducts);
+              // Check if products need reconciliation from purchases
+              const effectivePurchases = (remote.purchases && remote.purchases.length > 0) ? remote.purchases : purchases;
+              const activePurchases = (effectivePurchases || []).filter(p => p.status !== 'cancelled');
+              const totalPurchased = activePurchases.reduce((s, p) => s + (p.items || []).reduce((q, it) => q + (it.quantity || 0), 0), 0);
+              const physicalStock = sanitizedProducts.reduce((s, p) => s + (p.isService ? 0 : (p.stockQuantity || 0)), 0);
+
+              if (totalPurchased > 5 && (physicalStock <= 2 || physicalStock < totalPurchased * 0.1)) {
+                const { updatedProducts } = reconcileInventoryFromLedger(
+                  sanitizedProducts,
+                  effectivePurchases,
+                  remote.receipts || receipts || [],
+                  remote.shipments || shipments || [],
+                  remote.stockTransfers || stockTransfers || [],
+                  defaultBranchId
+                );
+                sanitizedProducts = updatedProducts;
+                pushDataToCloudRef.current?.({ products: updatedProducts });
               }
+
+              setProducts(sanitizedProducts);
             }
           }
           if (remote.serviceTickets && (!isLocalRecentlyMutated('serviceTickets') || force)) {

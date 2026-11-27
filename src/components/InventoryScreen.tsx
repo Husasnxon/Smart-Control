@@ -926,6 +926,24 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
             <span>Excel Import</span>
           </button>
 
+          {/* Reconcile Stock Button */}
+          {onReconcileStockFromPurchases && (
+            <button
+              type="button"
+              onClick={() => {
+                const activePurchasesCount = (purchases || []).filter(p => p.status !== 'cancelled').length;
+                if (window.confirm(`DIQQAT: Hozirgi barcha qabul qilingan kirim nakladnoylari (${activePurchasesCount} ta) va sotuvlar bo'yicha tovar qoldiqlari qayta hisoblanadi va to'liq tiklanadi.\n\n• Nakladnoylarda kiritilgan barcha tovarlar va ularning miqdorlari tegishli filial omborlariga qaytariladi.\n• Barcha narxlar va seriya raqamlari sinxronlashtiriladi.\n\nDavom etasizmi?`)) {
+                  onReconcileStockFromPurchases();
+                }
+              }}
+              className="px-3.5 py-2.5 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-white shadow-lg shadow-amber-500/20 flex items-center gap-2 transition active:scale-[0.98]"
+              title="Kirim nakladnoylari bo'yicha tovar qoldiqlarini bir zumda to'liq qayta hisoblab tiklash"
+            >
+              <RefreshCw className="w-4 h-4 text-white" />
+              <span>Qoldiqlarni Tiklash (Sinxronlash)</span>
+            </button>
+          )}
+
           {/* Add Product Button */}
           <button
             onClick={handleOpenAddModal}
