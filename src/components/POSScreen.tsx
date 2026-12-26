@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { Product, Customer, CartItem, SaleReceipt, PaymentDetails, Employee, AssignedTechnician, Currency, CustomerOrder, Branch } from '../types';
 import { 
   Search, 
@@ -254,27 +254,8 @@ export const POSScreen: React.FC<POSScreenProps> = ({
   // Barcode input ref
   const barcodeInputRef = useRef<HTMLInputElement>(null);
 
-  // Categories list
-  const categories = useMemo(() => {
-    const cats = ['Barchasi', ...Array.from(new Set(products.map((p) => p.category)))];
-    return cats;
-  }, [products]);
-
-  // Filtered products
-  const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
-      const matchCat = selectedCategory === 'Barchasi' || p.category === selectedCategory;
-      const matchSearch =
-        p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.barcode.includes(searchQuery) ||
-        p.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (p.serialNumbers && p.serialNumbers.some((sn) => sn.toLowerCase().includes(searchQuery.toLowerCase())));
-      return matchCat && matchSearch;
-    });
-  }, [products, selectedCategory, searchQuery]);
-
   // Helper to get branch-aware stock and serials
-  const getProductStockInfo = (product: Product) => {
+  const getProductStockInfo = useCallback((product: Product) => {
     const branchId = currentBranch && currentBranch.id !== 'all' ? currentBranch.id : undefined;
     const branchStock = branchId
       ? getProductStockForBranch(product, branchId)
@@ -283,11 +264,11 @@ export const POSScreen: React.FC<POSScreenProps> = ({
       ? getProductSerialsForBranch(product, branchId)
       : getTotalProductSerials(product);
 
-    // If product has serials registered, use serial count; otherwise use quantity
+    // If product has serials registered, use serial count; otherwise use branch quantity
     const hasActiveSerials = !!product.hasSerialNumber && branchSerials.length > 0;
     const availableStock = hasActiveSerials
       ? branchSerials.length
-      : Math.max(0, branchStock > 0 ? branchStock : (product.stockQuantity || 0));
+      : Math.max(0, branchStock);
 
     return {
       branchStock,
@@ -295,7 +276,57 @@ export const POSScreen: React.FC<POSScreenProps> = ({
       hasActiveSerials,
       availableStock
     };
-  };
+  }, [currentBranch]);
+
+  // Categories list (show categories that have available stock or services, or when searching)
+  const categories = useMemo(() => {
+    const hasSearch = searchQuery.trim().length > 0;
+    const sourceProducts = hasSearch
+      ? products
+      : products.filter((p) => p.isService || getProductStockInfo(p).availableStock > 0);
+    const cats = ['Barchasi', ...Array.from(new Set(sourceProducts.map((p) => p.category)))];
+    if (selectedCategory !== 'Barchasi' && !cats.includes(selectedCategory)) {
+      cats.push(selectedCategory);
+    }
+    return cats;
+  }, [products, searchQuery, selectedCategory, getProductStockInfo]);
+
+  // Filtered products:
+  // - Without search: hide out-of-stock (0) physical products so POS stays clean
+  // - During search: include matching out-of-stock products (sorted after in-stock ones) so cashier can see "Omborda Tugagan" or other-branch stock
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const hasSearch = q.length > 0;
+
+    const matched = products.filter((p) => {
+      const matchCat = selectedCategory === 'Barchasi' || p.category === selectedCategory;
+      if (!matchCat) return false;
+
+      if (!hasSearch) {
+        if (!p.isService && getProductStockInfo(p).availableStock <= 0) {
+          return false;
+        }
+        return true;
+      }
+
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.barcode.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        (p.serialNumbers && p.serialNumbers.some((sn) => sn.toLowerCase().includes(q)))
+      );
+    });
+
+    if (hasSearch) {
+      return [...matched].sort((a, b) => {
+        const aAvail = a.isService || getProductStockInfo(a).availableStock > 0 ? 1 : 0;
+        const bAvail = b.isService || getProductStockInfo(b).availableStock > 0 ? 1 : 0;
+        return bAvail - aAvail;
+      });
+    }
+
+    return matched;
+  }, [products, selectedCategory, searchQuery, getProductStockInfo]);
 
   // Handle adding product to cart
   const handleProductClick = (product: Product) => {
@@ -912,7 +943,22 @@ export const POSScreen: React.FC<POSScreenProps> = ({
 
         {/* Product Tiles Grid */}
         <div className="flex-1 p-4 overflow-y-auto">
-          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
+          {filteredProducts.length === 0 ? (
+            <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center p-6 text-slate-400">
+              <Package className="w-12 h-12 mb-3 opacity-30" />
+              <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
+                {searchQuery.trim()
+                  ? `"${searchQuery}" bo'yicha tovar topilmadi`
+                  : "Ushbu filial/bo'limda hozircha mavjud tovarlar yo'q"}
+              </p>
+              {!searchQuery.trim() && (
+                <p className="text-xs text-slate-400 mt-1">
+                  Tugagan tovarlarni tekshirish uchun yuqoridagi qidiruv maydoniga tovar nomini yozing.
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
             {filteredProducts.map((product) => {
               const isService = !!product.isService;
               const { hasActiveSerials, availableStock } = getProductStockInfo(product);
@@ -1058,7 +1104,8 @@ export const POSScreen: React.FC<POSScreenProps> = ({
                 </div>
               );
             })}
-          </div>
+            </div>
+          )}
         </div>
       </div>
 
