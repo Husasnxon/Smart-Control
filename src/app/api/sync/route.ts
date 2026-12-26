@@ -1,61 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  Product,
-  Customer,
-  SaleReceipt,
-  Expense,
-  Employee,
-  CustomerOrder,
-  ShipmentOrder,
-  PurchaseInvoice,
-  ServiceTicket,
-  CustomerDebtPayment,
-  PayrollRecord,
-  EmployeeAdvance,
-  ObjectHandover,
-  Branch,
-  StockTransfer
-} from '@/types';
+import { Product } from '@/types';
 import { reconcileInventoryFromLedger } from '@/utils/productUtils';
-
-// Server-side shared storage across client devices
-interface SyncStore {
-  timestamp: number;
-  products?: Product[];
-  customers?: Customer[];
-  receipts?: SaleReceipt[];
-  expenses?: Expense[];
-  employees?: Employee[];
-  customerOrders?: CustomerOrder[];
-  shipments?: ShipmentOrder[];
-  purchases?: PurchaseInvoice[];
-  serviceTickets?: ServiceTicket[];
-  customerDebtPayments?: CustomerDebtPayment[];
-  payrolls?: PayrollRecord[];
-  advances?: EmployeeAdvance[];
-  handovers?: ObjectHandover[];
-  branches?: Branch[];
-  stockTransfers?: StockTransfer[];
-  exchangeRate?: number;
-  baseCurrency?: string;
-  deletedProductIds?: string[];
-  deletedPurchaseIds?: string[];
-}
-
-// Global persistence for warm serverless instances
-declare global {
-  var __smartControlSyncStore: SyncStore | undefined;
-}
+import {
+  SyncStore,
+  readSyncStore,
+  writeSyncStore,
+  hasPersistentDatabase
+} from '@/lib/syncStorage';
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const since = Number(searchParams.get('since') || 0);
 
-  const store = globalThis.__smartControlSyncStore;
+  const store = await readSyncStore();
   if (!store || !store.timestamp) {
     return NextResponse.json({
       timestamp: 0,
       modified: false,
+      persistentDb: hasPersistentDatabase(),
       data: null,
       message: 'No central sync data yet.'
     });
@@ -79,6 +41,7 @@ export async function GET(req: NextRequest) {
       );
       store.products = updatedProducts;
       store.timestamp = Date.now();
+      await writeSyncStore(store);
     }
   }
 
@@ -86,13 +49,15 @@ export async function GET(req: NextRequest) {
   if (since && store.timestamp <= since) {
     return NextResponse.json({
       timestamp: store.timestamp,
-      modified: false
+      modified: false,
+      persistentDb: hasPersistentDatabase()
     });
   }
 
   return NextResponse.json({
     timestamp: store.timestamp,
     modified: true,
+    persistentDb: hasPersistentDatabase(),
     data: store
   });
 }
@@ -101,7 +66,7 @@ export async function POST(req: NextRequest) {
   try {
     const body: Partial<SyncStore> = await req.json();
 
-    const existing = globalThis.__smartControlSyncStore || { timestamp: 0 };
+    const existing = (await readSyncStore()) || { timestamp: 0 };
 
     const mergedDeletedProducts = Array.from(new Set([
       ...(existing.deletedProductIds || []),
@@ -177,10 +142,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    globalThis.__smartControlSyncStore = updatedStore;
+    await writeSyncStore(updatedStore);
 
     return NextResponse.json({
       success: true,
+      persistentDb: hasPersistentDatabase(),
       timestamp: updatedStore.timestamp
     });
   } catch (err: unknown) {

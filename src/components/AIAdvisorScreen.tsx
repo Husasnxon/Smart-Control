@@ -32,14 +32,15 @@ export const AIAdvisorScreen: React.FC<AIAdvisorScreenProps> = ({
     }
   ]);
 
-  // Generate simulated supplier order list
-  const lowStockItems = products.filter((p) => p.stockQuantity <= p.minStockAlert);
-  const totalOrderSum = lowStockItems.reduce((sum, p) => sum + p.costPrice * 50, 0);
+  // Generate supplier order list from physical products only (exclude services)
+  const physicalProducts = products.filter((p) => !p.isService);
+  const lowStockItems = physicalProducts.filter((p) => p.stockQuantity <= p.minStockAlert);
+  const totalOrderSum = lowStockItems.reduce((sum, p) => sum + p.costPrice * 10, 0);
 
   const handleCopyOrder = () => {
     const orderText = `SMART CONTROL — TA'MINOT BUYURTMASI:\nSana: ${new Date().toLocaleDateString()}\n\n` +
       lowStockItems
-        .map((p, i) => `${i + 1}. ${p.name} — 50 ${p.unit} (Tannarxi: ${p.costPrice.toLocaleString()} so'm)`)
+        .map((p, i) => `${i + 1}. ${p.name} — 10 ${p.unit} (Qoldiq: ${p.stockQuantity}, Tannarxi: ${p.costPrice.toLocaleString()} so'm)`)
         .join('\n') +
       `\n\nJami kutilayotgan summa: ${totalOrderSum.toLocaleString()} so'm.`;
 
@@ -61,19 +62,44 @@ export const AIAdvisorScreen: React.FC<AIAdvisorScreenProps> = ({
     setMessages((prev) => [...prev, userMsg]);
     setChatInput('');
 
-    // Dynamic AI response simulation based on real store state
+    // Real-time analytical response based on actual warehouse catalog
     setTimeout(() => {
       let reply = "Savolingiz tahlil qilindi. ";
       const lower = q.toLowerCase();
 
       if (lower.includes('marja') || lower.includes('foyda')) {
-        reply = "Tizim ma'lumotlariga ko'ra, eng yuqori sof marjaga ega tovarlar: Baseus zaryadlovchi (+66% marja) va Snickers (+50% marja). Ushbu tovarlarni kassa oldiga (impulsiv zona) joylashtirish tavsiya etiladi.";
+        const rankedByMargin = physicalProducts
+          .filter((p) => p.costPrice > 0 && p.retailPrice > p.costPrice)
+          .map((p) => ({
+            name: p.name,
+            profit: p.retailPrice - p.costPrice,
+            marginPct: Math.round(((p.retailPrice - p.costPrice) / p.retailPrice) * 100)
+          }))
+          .sort((a, b) => b.marginPct - a.marginPct)
+          .slice(0, 3);
+
+        if (rankedByMargin.length > 0) {
+          const topText = rankedByMargin
+            .map((item, i) => `${i + 1}) ${item.name} (+${item.marginPct}%, foyda: ${item.profit.toLocaleString()} so'm)`)
+            .join('; ');
+          reply = `Ombordagi eng yuqori marjali tovarlar: ${topText}.`;
+        } else {
+          reply = "Marjani hisoblash uchun tovarlarda tannarx va sotuv narxi to'ldirilgan bo'lishi kerak.";
+        }
       } else if (lower.includes('zakaz') || lower.includes('ta\'minot') || lower.includes('tugay')) {
-        reply = `Hozirda ${lowStockItems.length} ta mahsulot kritik darajada (Coca-Cola 1.5L, Sut, Ahmad Tea). Ular 2 kunga yetadi. Bugun ta'minotchi bilan bog'lanib, yangi partiyani qabul qilishingiz zarur.`;
+        if (lowStockItems.length === 0) {
+          reply = "Hozirda barcha tovarlar zaxirasi yetarli darajada. Kritik kam qolgan tovarlar yo'q.";
+        } else {
+          const names = lowStockItems.slice(0, 5).map((p) => `${p.name} (${p.stockQuantity} ${p.unit})`).join(', ');
+          reply = `Hozirda ${lowStockItems.length} xil uskuna kam qolgan yoki tugagan: ${names}${lowStockItems.length > 5 ? ' va boshqalar' : ''}. Ta'minotchiga buyurtma berish tavsiya etiladi.`;
+        }
       } else if (lower.includes('aksiya') || lower.includes('cashback') || lower.includes('mijoz')) {
-        reply = "Sotuv sur'atini oshirish uchun o'rtacha cheki 150 000 so'mdan oshgan barcha mijozlarga 2 barobar ko'proq cashback (Double Cashback) e'lon qilishni tavsiya qilaman. Bu qayta xaridlar sonini 28% ga ko'paytiradi.";
+        const inStockCount = physicalProducts.filter((p) => p.stockQuantity > 0).length;
+        reply = `Hozirda omborda ${inStockCount} xil sotuvga tayyor uskuna bor. Komplekt sotuvlarda (kamera + NVR + montaj) 3%–5% chegirma yoki bonus berish o'rtacha chekni oshirishga yordam beradi.`;
       } else {
-        reply = `Kassalar va ombor tahliliga ko'ra: jami ${products.length} ta mahsulot hisobda turibdi. Savdo dinamikasi barqaror o'smoqda. Eng faol savdo soati: 17:00 dan 20:00 gacha.`;
+        const totalUnits = physicalProducts.reduce((s, p) => s + (p.stockQuantity || 0), 0);
+        const totalCostUZS = physicalProducts.reduce((s, p) => s + (p.stockQuantity || 0) * (p.costPrice || 0), 0);
+        reply = `Omborda jami ${physicalProducts.length} xil uskuna (${totalUnits.toLocaleString()} dona), umumiy tannarx qiymati ${totalCostUZS.toLocaleString()} so'm. Kam qolgan pozitsiyalar: ${lowStockItems.length} ta.`;
       }
 
       setMessages((prev) => [

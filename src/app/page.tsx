@@ -78,6 +78,8 @@ interface CloudSyncPayload {
   crmLeads?: CrmLead[];
   crmObjectPassports?: CrmObjectPassport[];
   crmReminders?: CrmReminder[];
+  installationProjects?: InstallationProject[];
+  projectReturns?: ProjectReturnRecord[];
   branches?: Branch[];
   stockTransfers?: StockTransfer[];
   exchangeRate?: number;
@@ -844,6 +846,11 @@ export default function Home() {
         payrolls,
         advances,
         handovers,
+        crmLeads,
+        crmObjectPassports,
+        crmReminders,
+        installationProjects,
+        projectReturns,
         branches,
         stockTransfers,
         exchangeRate,
@@ -1155,6 +1162,27 @@ export default function Home() {
           }
           if (remote.stockTransfers && (!isLocalRecentlyMutated('stockTransfers') || force)) {
             setStockTransfers(remote.stockTransfers);
+          }
+          if (remote.productCategories && (!isLocalRecentlyMutated('productCategories') || force)) {
+            setProductCategories(remote.productCategories);
+          }
+          if (remote.expenseCategories && (!isLocalRecentlyMutated('expenseCategories') || force)) {
+            setExpenseCategories(remote.expenseCategories);
+          }
+          if (remote.crmLeads && (!isLocalRecentlyMutated('crmLeads') || force)) {
+            setCrmLeads(remote.crmLeads);
+          }
+          if (remote.crmObjectPassports && (!isLocalRecentlyMutated('crmObjectPassports') || force)) {
+            setCrmObjectPassports(remote.crmObjectPassports);
+          }
+          if (remote.crmReminders && (!isLocalRecentlyMutated('crmReminders') || force)) {
+            setCrmReminders(remote.crmReminders);
+          }
+          if (remote.installationProjects && (!isLocalRecentlyMutated('installationProjects') || force)) {
+            setInstallationProjects(remote.installationProjects);
+          }
+          if (remote.projectReturns && (!isLocalRecentlyMutated('projectReturns') || force)) {
+            setProjectReturns(remote.projectReturns);
           }
           if (remote.exchangeRate) setExchangeRate(remote.exchangeRate);
           if (remote.baseCurrency) setBaseCurrency(remote.baseCurrency);
@@ -2084,6 +2112,7 @@ export default function Home() {
   };
 
   const handleSaveProject = (project: InstallationProject) => {
+    recordLocalMutation('installationProjects');
     setInstallationProjects((prev) => {
       const idx = prev.findIndex(p => p.id === project.id);
       let updated: InstallationProject[];
@@ -2096,28 +2125,33 @@ export default function Home() {
       try {
         localStorage.setItem('sc_installation_projects', JSON.stringify(updated));
       } catch (e) {}
+      pushDataToCloud({ installationProjects: updated });
       return updated;
     });
     showToast(`✓ Loyiha #${project.projectNumber} saqlandi!`);
   };
 
   const handleDeleteProject = (projectId: string) => {
+    recordLocalMutation('installationProjects');
     setInstallationProjects((prev) => {
       const updated = prev.filter(p => p.id !== projectId);
       try {
         localStorage.setItem('sc_installation_projects', JSON.stringify(updated));
       } catch (e) {}
+      pushDataToCloud({ installationProjects: updated });
       return updated;
     });
     showToast("✓ Loyiha o'chirildi.");
   };
 
   const handleSaveProjectReturn = (ret: ProjectReturnRecord) => {
+    recordLocalMutation('projectReturns');
     setProjectReturns((prev) => {
       const updated = [ret, ...prev];
       try {
         localStorage.setItem('sc_project_returns', JSON.stringify(updated));
       } catch (e) {}
+      pushDataToCloud({ projectReturns: updated });
       return updated;
     });
 
@@ -4196,9 +4230,11 @@ export default function Home() {
   // CRM HANDLERS (Leads, Object Passports, Reminders)
   // -------------------------------------------------------------
   const handleAddLead = (lead: CrmLead) => {
+    recordLocalMutation('crmLeads');
     setCrmLeads((prev) => {
       const next = [lead, ...prev];
       localStorage.setItem('sc_crm_leads', JSON.stringify(next));
+      pushDataToCloud({ crmLeads: next });
       return next;
     });
     showToast(`✓ Yangi lid saqlandi: ${lead.clientName}`);
@@ -4224,71 +4260,87 @@ export default function Home() {
   };
 
   const handleUpdateLead = (lead: CrmLead) => {
+    recordLocalMutation('crmLeads');
     setCrmLeads((prev) => {
       const next = prev.map((l) => (l.id === lead.id ? lead : l));
       localStorage.setItem('sc_crm_leads', JSON.stringify(next));
+      pushDataToCloud({ crmLeads: next });
       return next;
     });
     showToast(`✓ Lid yangilandi: ${lead.leadNumber}`);
   };
 
   const handleDeleteLead = (leadId: string) => {
+    recordLocalMutation('crmLeads');
     setCrmLeads((prev) => {
       const next = prev.filter((l) => l.id !== leadId);
       localStorage.setItem('sc_crm_leads', JSON.stringify(next));
+      pushDataToCloud({ crmLeads: next });
       return next;
     });
     showToast(`✓ Lid o'chirildi`);
   };
 
   const handleAddObjectPassport = (obj: CrmObjectPassport) => {
+    recordLocalMutation('crmObjectPassports');
     setCrmObjectPassports((prev) => {
       const next = [obj, ...prev];
       localStorage.setItem('sc_crm_objects', JSON.stringify(next));
+      pushDataToCloud({ crmObjectPassports: next });
       return next;
     });
     showToast(`✓ Obyekt pasporti yaratildi: ${obj.objectName}`);
   };
 
   const handleUpdateObjectPassport = (obj: CrmObjectPassport) => {
+    recordLocalMutation('crmObjectPassports');
     setCrmObjectPassports((prev) => {
       const next = prev.map((o) => (o.id === obj.id ? obj : o));
       localStorage.setItem('sc_crm_objects', JSON.stringify(next));
+      pushDataToCloud({ crmObjectPassports: next });
       return next;
     });
     showToast(`✓ Obyekt pasporti yangilandi`);
   };
 
   const handleDeleteObjectPassport = (objId: string) => {
+    recordLocalMutation('crmObjectPassports');
     setCrmObjectPassports((prev) => {
       const next = prev.filter((o) => o.id !== objId);
       localStorage.setItem('sc_crm_objects', JSON.stringify(next));
+      pushDataToCloud({ crmObjectPassports: next });
       return next;
     });
     showToast(`✓ Obyekt pasporti o'chirildi`);
   };
 
   const handleAddReminder = (rem: CrmReminder) => {
+    recordLocalMutation('crmReminders');
     setCrmReminders((prev) => {
       const next = [rem, ...prev];
       localStorage.setItem('sc_crm_reminders', JSON.stringify(next));
+      pushDataToCloud({ crmReminders: next });
       return next;
     });
     showToast(`✓ Eslatma qo'shildi: ${rem.title}`);
   };
 
   const handleToggleReminder = (remId: string) => {
+    recordLocalMutation('crmReminders');
     setCrmReminders((prev) => {
       const next = prev.map((r) => (r.id === remId ? { ...r, isCompleted: !r.isCompleted } : r));
       localStorage.setItem('sc_crm_reminders', JSON.stringify(next));
+      pushDataToCloud({ crmReminders: next });
       return next;
     });
   };
 
   const handleDeleteReminder = (remId: string) => {
+    recordLocalMutation('crmReminders');
     setCrmReminders((prev) => {
       const next = prev.filter((r) => r.id !== remId);
       localStorage.setItem('sc_crm_reminders', JSON.stringify(next));
+      pushDataToCloud({ crmReminders: next });
       return next;
     });
     showToast(`✓ Eslatma o'chirildi`);

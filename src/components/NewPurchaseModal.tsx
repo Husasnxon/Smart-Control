@@ -29,7 +29,8 @@ import {
   Lock,
   ShieldCheck,
   Phone,
-  MapPin
+  MapPin,
+  FileSpreadsheet
 } from 'lucide-react';
 
 interface SupplierRecord {
@@ -240,6 +241,8 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
   const [productSearchText, setProductSearchText] = useState('');
   const [isSearchDropdownOpen, setIsSearchDropdownOpen] = useState(false);
   const [newlyAddedItemId, setNewlyAddedItemId] = useState<string | null>(null);
+  const [isExcelPasteOpen, setIsExcelPasteOpen] = useState(false);
+  const [excelPasteText, setExcelPasteText] = useState('');
 
   // Track modal open session so background cloud sync (on window focus / Excel switch / 15s polling)
   // NEVER wipes out unsaved items or edits while the modal is open!
@@ -543,6 +546,97 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
     setNewlyAddedItemId(itemId);
     setProductSearchText('');
     setIsSearchDropdownOpen(false);
+  };
+
+  // Parse a decimal number from Excel text (supports "3,5", "1 200.50", "$12.5")
+  const parseExcelNum = (raw?: string): number => {
+    if (!raw) return 0;
+    const cleaned = raw.replace(/[\s$a-zA-Z'ʻ’`]/g, '').replace(',', '.');
+    const n = parseFloat(cleaned);
+    return isNaN(n) || n < 0 ? 0 : n;
+  };
+
+  // Preview parsed rows from Excel clipboard
+  const parsedExcelRows = useMemo(() => {
+    if (!excelPasteText.trim()) return [];
+    const lines = excelPasteText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    return lines.map((line) => {
+      const cols = line.includes('\t')
+        ? line.split('\t')
+        : line.includes(';')
+        ? line.split(';')
+        : [line];
+      const name = (cols[0] || '').trim();
+      const qty = Math.max(1, Math.round(parseExcelNum(cols[1]) || 1));
+      const costInput = parseExcelNum(cols[2]);
+      const retailInput = parseExcelNum(cols[3]);
+      return { name, qty, costInput, retailInput };
+    }).filter((r) => r.name.length > 0);
+  }, [excelPasteText]);
+
+  const handleApplyExcelPaste = () => {
+    if (parsedExcelRows.length === 0) return;
+
+    const newDrafts: DraftPurchaseItem[] = parsedExcelRows.map((row, idx) => {
+      const matched = products.find(
+        (p) =>
+          !p.isService &&
+          (p.name.trim().toLowerCase() === row.name.toLowerCase() ||
+            p.sku.trim().toLowerCase() === row.name.toLowerCase())
+      );
+
+      const isUSD = invoiceCurrency === 'USD';
+      const costUSD = isUSD
+        ? row.costInput
+        : row.costInput > 0
+        ? Number((row.costInput / exchangeRate).toFixed(2))
+        : matched?.costPriceUSD || 0;
+      const costUZS = isUSD
+        ? Math.round(row.costInput * exchangeRate)
+        : row.costInput > 0
+        ? Math.round(row.costInput)
+        : matched?.costPrice || 0;
+
+      const retailUSD = isUSD
+        ? row.retailInput
+        : row.retailInput > 0
+        ? Number((row.retailInput / exchangeRate).toFixed(2))
+        : matched?.retailPriceUSD || 0;
+      const retailUZS = isUSD
+        ? Math.round(row.retailInput * exchangeRate)
+        : row.retailInput > 0
+        ? Math.round(row.retailInput)
+        : matched?.retailPrice || 0;
+
+      const suffix = `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+      return {
+        id: `item-excel-${suffix}`,
+        productId: matched ? matched.id : `prod-new-${suffix}`,
+        productName: matched ? matched.name : row.name,
+        category: matched?.category || categories[0]?.name || 'Kuzatuv kameralari (CCTV)',
+        sku: matched?.sku || `SKU-${Date.now().toString().slice(-4)}-${idx + 1}`,
+        quantity: row.qty,
+        unit: matched?.unit || 'dona',
+        costPrice: costUZS,
+        costPriceUSD: costUSD,
+        retailPrice: retailUZS,
+        retailPriceUSD: retailUSD,
+        hasSerialNumber: matched ? !!matched.hasSerialNumber : false,
+        serialNumbers: [],
+        manualSerialInput: '',
+        isBulkPasteOpen: false,
+        bulkPasteText: ''
+      };
+    });
+
+    setItems((prev) => [...newDrafts, ...prev]);
+    if (newDrafts[0]) setNewlyAddedItemId(newDrafts[0].id);
+    setExcelPasteText('');
+    setIsExcelPasteOpen(false);
   };
 
   // Update item field
@@ -1454,6 +1548,16 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
 
                 <button
                   type="button"
+                  onClick={() => setIsExcelPasteOpen((v) => !v)}
+                  className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1 transition shadow-sm shrink-0 whitespace-nowrap"
+                  title="Exceldan bir nechta tovarni nusxalab tashlash (Nomi, Soni, Tannarx, Sotuv narxi)"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Exceldan tashlash</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => handleAddCustomNewProduct()}
                   className="px-3 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs flex items-center gap-1 transition shadow-sm shrink-0 whitespace-nowrap"
                 >
@@ -1462,6 +1566,63 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
                 </button>
               </div>
             </div>
+
+            {isExcelPasteOpen && (
+              <div className="p-3.5 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 space-y-2.5 animate-in fade-in duration-150">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                      <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                      Exceldan ko&apos;p qatorli nusxa tashlash ({invoiceCurrency})
+                    </h4>
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                      Excelda ustunlarni belgilab <kbd className="px-1 py-0.5 rounded bg-white dark:bg-slate-800 border text-[10px]">Ctrl+C</kbd> qiling va shu yerga <kbd className="px-1 py-0.5 rounded bg-white dark:bg-slate-800 border text-[10px]">Ctrl+V</kbd> tashlang: <b>Tovar nomi | Soni | Tannarxi | Sotuv narxi</b>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsExcelPasteOpen(false)}
+                    className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <textarea
+                  rows={4}
+                  value={excelPasteText}
+                  onChange={(e) => setExcelPasteText(e.target.value)}
+                  placeholder={"Masalan (Exceldan to'g'ridan-to'g'ri Ctrl+V qiling):\nDS-2CD1023G0E-I\t10\t24.5\t35\nUTP Cat5e 305m\t2\t42\t60"}
+                  className="w-full bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 rounded-xl p-2.5 text-xs font-mono text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                    {parsedExcelRows.length > 0
+                      ? `${parsedExcelRows.length} ta tovar aniqlandi (Jami: ${parsedExcelRows.reduce((s, r) => s + r.qty, 0)} dona)`
+                      : "Hozircha qator kiritilmagan"}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setExcelPasteText('')}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-500 hover:text-slate-700"
+                    >
+                      Tozalash
+                    </button>
+                    <button
+                      type="button"
+                      disabled={parsedExcelRows.length === 0}
+                      onClick={handleApplyExcelPaste}
+                      className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Ro&apos;yxatga qo&apos;shish ({parsedExcelRows.length})</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {items.length === 0 ? (
               <div className="p-8 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl text-slate-400 space-y-2">
