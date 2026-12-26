@@ -10,6 +10,8 @@ import {
   CrmObjectPassport 
 } from '../types';
 import { compressImage } from '../utils/imageCompressor';
+import { renderPdfToImages } from '../utils/pdfToImages';
+import { FloorPlanDrawingModal } from './FloorPlanDrawingModal';
 import { 
   X, 
   Plus, 
@@ -439,6 +441,7 @@ export const InteractiveFloorPlanEditor: React.FC<InteractiveFloorPlanEditorProp
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
 
   const [isUploadingPlan, setIsUploadingPlan] = useState(false);
+  const [isDrawingModalOpen, setIsDrawingModalOpen] = useState(false);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
   const [newFloorTitle, setNewFloorTitle] = useState('');
   const [isAddFloorModalOpen, setIsAddFloorModalOpen] = useState(false);
@@ -461,31 +464,73 @@ export const InteractiveFloorPlanEditor: React.FC<InteractiveFloorPlanEditorProp
     });
   }, []);
 
-  // Handle plan image upload
+  // Handle plan image or PDF upload
   const handlePlanImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setIsUploadingPlan(true);
     try {
-      const result = await compressImage(file, 2048, 2048, 0.85);
-      const updated = floorPlans.map(plan => {
-        if (plan.id === activePlanId) {
-          return {
-            ...plan,
-            planImageUrl: result.dataUrl,
-            widthPx: result.width,
-            heightPx: result.height
-          };
+      const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+      if (isPdf) {
+        const pages = await renderPdfToImages(file, 10);
+        if (pages.length === 0) {
+          alert("PDF faylda sahifa topilmadi");
+          return;
         }
-        return plan;
-      });
-      setFloorPlans(updated);
-      setZoomLevel(1);
-      setPanPosition({ x: 0, y: 0 });
+        const firstPage = pages[0];
+        let updated = floorPlans.map(plan => {
+          if (plan.id === effectiveActivePlanId) {
+            return {
+              ...plan,
+              planImageUrl: firstPage.dataUrl,
+              widthPx: firstPage.width,
+              heightPx: firstPage.height
+            };
+          }
+          return plan;
+        });
+
+        // If multi-page PDF, append extra pages as new floor tabs
+        if (pages.length > 1) {
+          const baseName = file.name.replace(/\.pdf$/i, '');
+          const extraPlans: ObjectFloorPlan[] = pages.slice(1).map((p, idx) => ({
+            id: `plan-pdf-${Date.now()}-${idx}`,
+            title: `${baseName} (${p.pageNumber}-sahifa)`,
+            floorLevel: updated.length + idx + 1,
+            planImageUrl: p.dataUrl,
+            widthPx: p.width,
+            heightPx: p.height,
+            pins: []
+          }));
+          updated = [...updated, ...extraPlans];
+        }
+
+        setFloorPlans(updated);
+        setZoomLevel(1);
+        setPanPosition({ x: 0, y: 0 });
+      } else {
+        const result = await compressImage(file, 2048, 2048, 0.85);
+        const updated = floorPlans.map(plan => {
+          if (plan.id === effectiveActivePlanId) {
+            return {
+              ...plan,
+              planImageUrl: result.dataUrl,
+              widthPx: result.width,
+              heightPx: result.height
+            };
+          }
+          return plan;
+        });
+        setFloorPlans(updated);
+        setZoomLevel(1);
+        setPanPosition({ x: 0, y: 0 });
+      }
     } catch (err) {
-      alert("Rasmni yuklashda xatolik yuz berdi");
+      console.error(err);
+      alert("Faylni (PDF/Rasm) yuklashda xatolik yuz berdi");
     } finally {
       setIsUploadingPlan(false);
+      e.target.value = '';
     }
   };
 
@@ -1009,17 +1054,33 @@ export const InteractiveFloorPlanEditor: React.FC<InteractiveFloorPlanEditorProp
                 </span>
               </div>
 
-              {/* Upload or Change floor plan image */}
+              {/* Upload or Change floor plan image / PDF */}
               <label className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl font-bold cursor-pointer transition">
                 <Upload className="w-3.5 h-3.5" />
-                <span>{activePlan?.planImageUrl ? "Chizmani o'zgartirish" : "2D Chizmani yuklash"}</span>
+                <span>
+                  {isUploadingPlan
+                    ? "Yuklanmoqda..."
+                    : activePlan?.planImageUrl
+                    ? "Chizmani o'zgartirish (PDF/JPG)"
+                    : "Chizmani yuklash (PDF/JPG)"}
+                </span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/*,.pdf,application/pdf"
                   onChange={handlePlanImageUpload}
                   className="hidden"
                 />
               </label>
+
+              {/* Draw from scratch / Edit drawing */}
+              <button
+                type="button"
+                onClick={() => setIsDrawingModalOpen(true)}
+                className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-xl font-bold transition"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>{activePlan?.planImageUrl ? "Chizmada chizish / tahrirlash" : "Noldan bino chizish"}</span>
+              </button>
 
               {activePlan && floorPlans.length > 1 && (
                 <button
@@ -1105,16 +1166,26 @@ export const InteractiveFloorPlanEditor: React.FC<InteractiveFloorPlanEditorProp
                   Ushbu obyekt uchun arxitekturaviy loyiha, qavat chizmasi yoki telefon orqali olingan chizma suratini yuklang.
                 </p>
               </div>
-              <label className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white rounded-xl font-bold text-xs shadow-lg shadow-sky-600/20 cursor-pointer transition">
-                <Upload className="w-4 h-4" />
-                <span>Loyihani Yuklash (JPG / PNG)</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handlePlanImageUpload}
-                  className="hidden"
-                />
-              </label>
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <label className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white rounded-xl font-bold text-xs shadow-lg shadow-sky-600/20 cursor-pointer transition">
+                  <Upload className="w-4 h-4" />
+                  <span>{isUploadingPlan ? "PDF/Rasm yuklanmoqda..." : "Loyihani Yuklash (PDF / JPG / PNG)"}</span>
+                  <input
+                    type="file"
+                    accept="image/*,.pdf,application/pdf"
+                    onChange={handlePlanImageUpload}
+                    className="hidden"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setIsDrawingModalOpen(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs shadow-lg shadow-emerald-600/20 transition"
+                >
+                  <Edit3 className="w-4 h-4" />
+                  <span>Noldan Bino Chizish</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -1666,6 +1737,24 @@ export const InteractiveFloorPlanEditor: React.FC<InteractiveFloorPlanEditorProp
           />
         </div>
       )}
+      {/* MODAL 4: BUILT-IN 2D FLOOR PLAN DRAWING CANVAS */}
+      <FloorPlanDrawingModal
+        isOpen={isDrawingModalOpen}
+        existingImageUrl={activePlan?.planImageUrl}
+        floorTitle={activePlan?.title}
+        onClose={() => setIsDrawingModalOpen(false)}
+        onSave={(dataUrl, width, height) => {
+          const updated = floorPlans.map((plan) =>
+            plan.id === effectiveActivePlanId
+              ? { ...plan, planImageUrl: dataUrl, widthPx: width, heightPx: height }
+              : plan
+          );
+          setFloorPlans(updated);
+          setIsDrawingModalOpen(false);
+          setZoomLevel(1);
+          setPanPosition({ x: 0, y: 0 });
+        }}
+      />
     </div>
   );
 };
