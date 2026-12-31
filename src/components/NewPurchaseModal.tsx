@@ -477,6 +477,36 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
     );
   }, [products, productSearchText]);
 
+  // Parse a decimal number from Excel text (supports "3,5", "1 200.50", "$12.5")
+  const parseExcelNum = (raw?: string): number => {
+    if (!raw) return 0;
+    const cleaned = raw.replace(/[\s$a-zA-Z'ʻ’`]/g, '').replace(',', '.');
+    const n = parseFloat(cleaned);
+    return isNaN(n) || n < 0 ? 0 : n;
+  };
+
+  // Preview parsed rows from Excel clipboard (must stay above `if (!isOpen) return null;` for React hook order)
+  const parsedExcelRows = useMemo(() => {
+    if (!excelPasteText.trim()) return [];
+    const lines = excelPasteText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    return lines.map((line) => {
+      const cols = line.includes('\t')
+        ? line.split('\t')
+        : line.includes(';')
+        ? line.split(';')
+        : [line];
+      const name = (cols[0] || '').trim();
+      const qty = Math.max(1, Math.round(parseExcelNum(cols[1]) || 1));
+      const costInput = parseExcelNum(cols[2]);
+      const retailInput = parseExcelNum(cols[3]);
+      return { name, qty, costInput, retailInput };
+    }).filter((r) => r.name.length > 0);
+  }, [excelPasteText]);
+
   if (!isOpen) return null;
 
   // Add an existing product to items
@@ -548,36 +578,6 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
     setProductSearchText('');
     setIsSearchDropdownOpen(false);
   };
-
-  // Parse a decimal number from Excel text (supports "3,5", "1 200.50", "$12.5")
-  const parseExcelNum = (raw?: string): number => {
-    if (!raw) return 0;
-    const cleaned = raw.replace(/[\s$a-zA-Z'ʻ’`]/g, '').replace(',', '.');
-    const n = parseFloat(cleaned);
-    return isNaN(n) || n < 0 ? 0 : n;
-  };
-
-  // Preview parsed rows from Excel clipboard
-  const parsedExcelRows = useMemo(() => {
-    if (!excelPasteText.trim()) return [];
-    const lines = excelPasteText
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-
-    return lines.map((line) => {
-      const cols = line.includes('\t')
-        ? line.split('\t')
-        : line.includes(';')
-        ? line.split(';')
-        : [line];
-      const name = (cols[0] || '').trim();
-      const qty = Math.max(1, Math.round(parseExcelNum(cols[1]) || 1));
-      const costInput = parseExcelNum(cols[2]);
-      const retailInput = parseExcelNum(cols[3]);
-      return { name, qty, costInput, retailInput };
-    }).filter((r) => r.name.length > 0);
-  }, [excelPasteText]);
 
   const handleApplyExcelPaste = () => {
     if (parsedExcelRows.length === 0) return;
