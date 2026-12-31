@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { ActiveTab, Product, Customer, SaleReceipt, AIInsight, Expense, ExpenseCategory, ProductCategory, Employee, EmployeePermissions, CustomerOrder, ShipmentOrder, AssignedTechnician, PaymentDetails, CartItem, Currency, PurchaseInvoice, PurchasePaymentRecord, ServiceTicket, CustomerDebtPayment, ZReport, PayrollRecord, EmployeeAdvance, ObjectHandover, CrmLead, CrmObjectPassport, CrmReminder, DEFAULT_ROLE_TABS, DEFAULT_ROLE_PERMISSIONS, Branch, StockTransfer, AuditLog, AuditAction, AuditEntityType, InstallationProject, ProjectReturnRecord } from '../types';
+import { ActiveTab, Product, Customer, SaleReceipt, AIInsight, Expense, ExpenseCategory, ProductCategory, Employee, EmployeePermissions, CustomerOrder, ShipmentOrder, AssignedTechnician, PaymentDetails, CartItem, Currency, PurchaseInvoice, PurchasePaymentRecord, ServiceTicket, CustomerDebtPayment, ZReport, PayrollRecord, EmployeeAdvance, ObjectHandover, CrmLead, CrmObjectPassport, CrmReminder, DEFAULT_ROLE_TABS, DEFAULT_ROLE_PERMISSIONS, Branch, StockTransfer, AuditLog, AuditAction, AuditEntityType, InstallationProject, ProjectReturnRecord, StockAuditRecord } from '../types';
 import { 
   INITIAL_PRODUCTS, 
   INITIAL_CUSTOMERS, 
@@ -80,6 +80,7 @@ interface CloudSyncPayload {
   crmReminders?: CrmReminder[];
   installationProjects?: InstallationProject[];
   projectReturns?: ProjectReturnRecord[];
+  stockAudits?: StockAuditRecord[];
   branches?: Branch[];
   stockTransfers?: StockTransfer[];
   exchangeRate?: number;
@@ -125,6 +126,7 @@ export default function Home() {
   const [currentBranchId, setCurrentBranchId] = useState<string>('branch-1');
   const defaultBranchId = branches.find(b => b.isMain)?.id || 'branch-1';
   const [stockTransfers, setStockTransfers] = useState<StockTransfer[]>(INITIAL_STOCK_TRANSFERS);
+  const [stockAudits, setStockAudits] = useState<StockAuditRecord[]>([]);
   const [deletedProductIds, setDeletedProductIds] = useState<string[]>([]);
   const [deletedPurchaseIds, setDeletedPurchaseIds] = useState<string[]>([]);
   const [exchangeRate, setExchangeRate] = useState<number>(12850);
@@ -675,6 +677,13 @@ export default function Home() {
       const savedHandovers = localStorage.getItem('sc_handovers');
       if (savedHandovers) setHandovers(JSON.parse(savedHandovers));
 
+      const savedAudits = localStorage.getItem('sc_stock_audits');
+      if (savedAudits) {
+        try {
+          setStockAudits(JSON.parse(savedAudits));
+        } catch (e) {}
+      }
+
       const savedProjects = localStorage.getItem('sc_installation_projects');
       if (savedProjects) {
         try {
@@ -851,6 +860,7 @@ export default function Home() {
         crmReminders,
         installationProjects,
         projectReturns,
+        stockAudits,
         branches,
         stockTransfers,
         exchangeRate,
@@ -1183,6 +1193,9 @@ export default function Home() {
           }
           if (remote.projectReturns && (!isLocalRecentlyMutated('projectReturns') || force)) {
             setProjectReturns(remote.projectReturns);
+          }
+          if (remote.stockAudits && (!isLocalRecentlyMutated('stockAudits') || force)) {
+            setStockAudits(remote.stockAudits);
           }
           if (remote.exchangeRate) setExchangeRate(remote.exchangeRate);
           if (remote.baseCurrency) setBaseCurrency(remote.baseCurrency);
@@ -2834,6 +2847,34 @@ export default function Home() {
     }
     pushDataToCloud({ products: zeroed });
     showToast("✓ Barcha tovarlar ombor qoldig'i 0 ga tushirildi (Tozalandi)!");
+  };
+
+  const handleCommitStockAudit = (auditedProducts: Product[], auditRecord: StockAuditRecord) => {
+    recordLocalMutation('products');
+    recordLocalMutation('stockAudits');
+
+    const auditedMap = new Map(auditedProducts.map((p) => [p.id, p]));
+    const nextProducts = products.map((orig) => {
+      const updated = auditedMap.get(orig.id);
+      if (!updated) return orig;
+      return {
+        ...orig,
+        branchStocks: updated.branchStocks,
+        stockQuantity: updated.stockQuantity
+      };
+    });
+
+    const nextAudits = [auditRecord, ...stockAudits];
+    setProducts(nextProducts);
+    setStockAudits(nextAudits);
+    try {
+      localStorage.setItem('sc_products', JSON.stringify(nextProducts));
+      localStorage.setItem('sc_stock_audits', JSON.stringify(nextAudits));
+    } catch (e) {
+      console.error(e);
+    }
+    pushDataToCloud({ products: nextProducts, stockAudits: nextAudits });
+    showToast(`✓ Reviziya ${auditRecord.auditNumber} (${auditRecord.branchName}) saqlandi!`);
   };
 
   // Qoldiqlarni barcha kirim nakladnoylari va sotuvlar bo'yicha qayta hisoblash va tiklash
@@ -4645,6 +4686,8 @@ export default function Home() {
               onUpdateStock={handleUpdateStock}
               onClearAllStock={handleClearAllStock}
               onReconcileStockFromPurchases={handleReconcileStockFromPurchases}
+              stockAudits={stockAudits}
+              onCommitStockAudit={handleCommitStockAudit}
               onAddProductCategory={handleAddProductCategory}
               onUpdateProductCategory={handleUpdateProductCategory}
               onDeleteProductCategory={handleDeleteProductCategory}

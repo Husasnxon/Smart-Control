@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { NumericInput } from './NumericInput';
 import { CustomerOrder, SaleReceipt, Product, Customer, CartItem, PaymentDetails, Currency, OrderItem } from '../types';
 import { formatNumberWithSpaces, formatUSDNumber, formatMoney } from '../utils/formatters';
 import { 
@@ -448,16 +449,11 @@ export const CashierOrderApprovalModal: React.FC<CashierOrderApprovalModalProps>
                                     >
                                       <Minus className="w-3 h-3" />
                                     </button>
-                                    <input
-                                      type="number"
-                                      min="1"
-                                      value={it.quantity === 0 ? '' : it.quantity}
-                                      onFocus={(e) => e.target.select()}
-                                      onChange={(e) => {
-                                        const val = e.target.value;
-                                        handleUpdateItemQty(idx, val === '' ? 1 : Math.max(1, Number(val) || 1));
-                                      }}
-                                      className="w-10 bg-transparent text-center font-mono font-bold text-white text-xs focus:outline-none"
+                                    <NumericInput
+                                      min={1}
+                                      value={it.quantity}
+                                      onChange={(val) => handleUpdateItemQty(idx, val)}
+                                      className="w-12 bg-transparent text-center font-mono font-bold text-white text-xs focus:outline-none"
                                     />
                                     <button
                                       type="button"

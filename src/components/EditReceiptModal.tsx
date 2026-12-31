@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { NumericInput } from './NumericInput';
 import { 
   SaleReceipt, 
   Product, 
@@ -504,17 +505,12 @@ const EditReceiptModalContent: React.FC<EditReceiptModalContentProps> = ({
                         <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">
                           Miqdori ({selectedProduct.unit}):
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={1}
                           max={selectedProduct.isService ? 9999 : selectedProduct.stockQuantity}
                           value={addQuantity}
                           disabled={selectedProduct.hasSerialNumber}
-                          onFocus={(e) => e.target.select()}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setAddQuantity(val === '' ? 1 : Math.max(1, parseInt(val) || 1));
-                          }}
+                          onChange={(val) => setAddQuantity(val)}
                           className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-2 text-xs font-mono font-bold text-slate-900 dark:text-white outline-none"
                         />
                         {selectedProduct.hasSerialNumber && (

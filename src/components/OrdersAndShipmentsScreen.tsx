@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { NumericInput } from './NumericInput';
 import { 
   CustomerOrder, 
   ShipmentOrder, 
@@ -3141,16 +3142,11 @@ export const OrdersAndShipmentsScreen: React.FC<OrdersAndShipmentsScreenProps> =
                                   >
                                     <Minus className="w-3 h-3" />
                                   </button>
-                                  <input
-                                    type="number"
+                                  <NumericInput
                                     min={1}
-                                    value={item.quantity === 0 ? '' : item.quantity}
-                                    onFocus={(e) => e.target.select()}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      handleUpdateShipmentItem(idx, 'quantity', val === '' ? 1 : Math.max(1, parseInt(val) || 1));
-                                    }}
-                                    className="w-10 bg-transparent text-center font-mono font-bold text-xs text-slate-900 dark:text-white outline-none"
+                                    value={item.quantity}
+                                    onChange={(val) => handleUpdateShipmentItem(idx, 'quantity', val)}
+                                    className="w-14 bg-transparent text-center font-mono font-bold text-xs text-slate-900 dark:text-white outline-none"
                                   />
                                   <button
                                     type="button"

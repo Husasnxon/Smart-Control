@@ -20,7 +20,8 @@ import {
   CrmObjectPassport,
   CrmReminder,
   InstallationProject,
-  ProjectReturnRecord
+  ProjectReturnRecord,
+  StockAuditRecord
 } from '@/types';
 
 export interface SyncStore {
@@ -45,6 +46,7 @@ export interface SyncStore {
   crmReminders?: CrmReminder[];
   installationProjects?: InstallationProject[];
   projectReturns?: ProjectReturnRecord[];
+  stockAudits?: StockAuditRecord[];
   branches?: Branch[];
   stockTransfers?: StockTransfer[];
   exchangeRate?: number;

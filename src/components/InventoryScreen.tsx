@@ -54,6 +54,9 @@ import {
 } from 'lucide-react';
 import { exportProductsToExcel, exportPurchasesToExcel } from '../utils/excel';
 import { ExcelImportModal } from './ExcelImportModal';
+import { InventoryAuditTab } from './InventoryAuditTab';
+import { StockAuditRecord } from '../types';
+import { ClipboardCheck } from 'lucide-react';
 
 interface InventoryScreenProps {
   products: Product[];
@@ -76,6 +79,8 @@ interface InventoryScreenProps {
   onUpdateStock: (productId: string, newStock: number) => void;
   onClearAllStock?: () => void;
   onReconcileStockFromPurchases?: () => { count: number; units: number };
+  stockAudits?: StockAuditRecord[];
+  onCommitStockAudit?: (updatedProducts: Product[], auditRecord: StockAuditRecord) => void;
   onAddProductCategory: (category: ProductCategory) => void;
   onUpdateProductCategory: (categoryId: string, newName: string, newDesc?: string) => void;
   onDeleteProductCategory: (categoryId: string) => void;
@@ -105,6 +110,8 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   onUpdateStock,
   onClearAllStock,
   onReconcileStockFromPurchases,
+  stockAudits = [],
+  onCommitStockAudit,
   onAddProductCategory,
   onUpdateProductCategory,
   onDeleteProductCategory,
@@ -112,7 +119,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   baseCurrency = 'UZS',
   currentUser = null
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'stock' | 'products' | 'purchases' | 'transfers' | 'supplier_payments'>('stock');
+  const [activeSubTab, setActiveSubTab] = useState<'stock' | 'products' | 'purchases' | 'transfers' | 'supplier_payments' | 'audit'>('stock');
   const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'low_stock' | 'out_of_stock' | 'has_serial'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Barchasi');
@@ -904,15 +911,28 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
             <span>Kategoriyalar ({categories.length})</span>
           </button>
 
-          {/* Excel Export Button */}
+          {/* Excel Export Button (exports currently filtered list!) */}
           <button
             type="button"
-            onClick={() => exportProductsToExcel(products)}
+            onClick={() => {
+              const listToExport = activeSubTab === 'products' ? filteredCatalogProducts : filteredStockProducts;
+              const filterTag =
+                activeSubTab === 'products'
+                  ? 'katalog'
+                  : stockFilter === 'in_stock'
+                  ? 'mavjud_tovarlar'
+                  : stockFilter === 'low_stock'
+                  ? 'kam_qolgan'
+                  : stockFilter === 'out_of_stock'
+                  ? 'tugagan'
+                  : 'qoldiq';
+              exportProductsToExcel(listToExport, `ombor_${filterTag}.xlsx`);
+            }}
             className="px-3.5 py-2.5 rounded-xl font-bold text-xs bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 transition active:scale-[0.98]"
-            title="Ombordagi barcha tovarlarni Excel (.xlsx) faylga yuklab olish"
+            title="Tanlangan filtr bo'yicha tovarlarni Excel (.xlsx) faylga yuklab olish"
           >
             <Download className="w-4 h-4 text-emerald-500" />
-            <span>Excel Eksport</span>
+            <span>Excel Eksport ({activeSubTab === 'products' ? filteredCatalogProducts.length : filteredStockProducts.length})</span>
           </button>
 
           {/* Excel Import Button */}
@@ -1165,7 +1185,40 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
             </span>
           )}
         </button>
+
+        {/* 6. Reviziya (Inventarizatsiya) */}
+        <button
+          onClick={() => setActiveSubTab('audit')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition ${
+            activeSubTab === 'audit'
+              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
+              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
+          }`}
+        >
+          <ClipboardCheck className="w-4 h-4 text-indigo-400" />
+          <span>Reviziya (Sanoq)</span>
+          {stockAudits.length > 0 && (
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
+              activeSubTab === 'audit' ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+            }`}>
+              {stockAudits.length}
+            </span>
+          )}
+        </button>
       </div>
+
+      {activeSubTab === 'audit' && onCommitStockAudit && (
+        <InventoryAuditTab
+          products={products}
+          branches={branches}
+          currentBranch={currentBranch}
+          currentUser={currentUser}
+          exchangeRate={exchangeRate}
+          baseCurrency={baseCurrency}
+          stockAudits={stockAudits}
+          onCommitAudit={onCommitStockAudit}
+        />
+      )}
 
       {/* ============================================================ */}
       {/* 1. ALOHIDA BO'LIM: MAHSULOT QOLDIG'I (STOCK BALANCE) */}
@@ -1574,9 +1627,9 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => exportProductsToExcel(products)}
+                onClick={() => exportProductsToExcel(filteredCatalogProducts, 'katalog_mahsulotlari.xlsx')}
                 className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition"
-                title="Excelga eksport"
+                title="Tanlangan katalogni Excelga eksport"
               >
                 <Download className="w-4 h-4 text-emerald-500" />
               </button>

@@ -1075,5 +1075,36 @@ export interface AuditLog {
   branchId?: string;
 }
 
+export interface StockAuditItem {
+  productId: string;
+  productName: string;
+  sku?: string;
+  unit: string;
+  systemQty: number;
+  actualQty: number;
+  diffQty: number;
+  costPriceUSD?: number;
+  costPriceUZS?: number;
+  diffAmountUSD?: number;
+  diffAmountUZS?: number;
+}
+
+export interface StockAuditRecord {
+  id: string;
+  auditNumber: string;
+  branchId: string;
+  branchName: string;
+  createdAt: string;
+  auditorName: string;
+  totalItemsChecked: number;
+  shortageCount: number;
+  surplusCount: number;
+  totalDiffUSD: number;
+  totalDiffUZS: number;
+  notes?: string;
+  items: StockAuditItem[];
+}
+
+
 
 

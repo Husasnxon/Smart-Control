@@ -13,7 +13,7 @@ export function getProductStockForBranch(
   defaultBranchId: string = 'branch-1'
 ): number {
   if (product.isService) return 9999;
-  if (product.branchStocks && product.branchStocks[branchId] !== undefined) {
+  if (product.branchStocks && Object.keys(product.branchStocks).length > 0) {
     return Math.max(0, product.branchStocks[branchId] || 0);
   }
   const assigned = product.branchId || defaultBranchId;
@@ -32,7 +32,7 @@ export function getProductSerialsForBranch(
   defaultBranchId: string = 'branch-1'
 ): string[] {
   if (product.isService) return [];
-  if (product.branchSerials && product.branchSerials[branchId] !== undefined) {
+  if (product.branchSerials && Object.keys(product.branchSerials).length > 0) {
     return product.branchSerials[branchId] || [];
   }
   const assigned = product.branchId || defaultBranchId;

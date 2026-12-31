@@ -5,6 +5,7 @@ import { Product, ProductCategory, PurchaseInvoice, PurchaseItem, PurchasePaymen
 import { DEFAULT_SUPPLIERS } from '../data/mockData';
 import { formatNumberWithSpaces, formatUSDNumber } from '../utils/formatters';
 import { adjustProductStockForBranch } from '../utils/productUtils';
+import { NumericInput } from './NumericInput';
 import { 
   X, 
   Plus, 
@@ -1692,13 +1693,10 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({
                           <div>
                             <span className="text-[10px] font-bold text-slate-500 block mb-0.5">Miqdori:</span>
                             <div className="flex items-center gap-1">
-                              <input
-                                type="number"
+                              <NumericInput
                                 min={1}
                                 value={item.quantity}
-                                onChange={(e) => handleUpdateItem(idx, 'quantity', Math.max(1, parseInt(e.target.value) || 1))}
-                                onFocus={(e) => e.target.select()}
-                                onClick={(e) => (e.target as HTMLInputElement).select()}
+                                onChange={(val) => handleUpdateItem(idx, 'quantity', val)}
                                 className="w-16 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-1.5 text-center font-bold font-mono text-xs"
                               />
                               <span className="text-[10px] text-slate-400">{item.unit}</span>

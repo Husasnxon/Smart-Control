@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { NumericInput } from './NumericInput';
 import { Branch, Product, StockTransfer, StockTransferItem, Employee, Currency } from '../types';
 import { 
   X, 
@@ -390,12 +391,11 @@ export const NewStockTransferModal: React.FC<NewStockTransferModalProps> = ({
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Miqdori ({selectedProduct?.unit || 'dona'}):
                 </label>
-                <input
-                  type="number"
-                  min="1"
+                <NumericInput
+                  min={1}
                   max={selectedProductSourceStock || 1}
                   value={transferQty}
-                  onChange={(e) => setTransferQty(Math.max(1, parseInt(e.target.value) || 1))}
+                  onChange={(val) => setTransferQty(val)}
                   disabled={!selectedProduct || (selectedProduct?.hasSerialNumber && selectedProductSourceSerials.length > 0)}
                   className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-purple-500"
                 />
