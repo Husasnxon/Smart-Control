@@ -59,10 +59,10 @@ declare global {
   var __smartControlSyncStore: SyncStore | undefined;
 }
 
-const KV_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-const SUPABASE_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const KV_URL = (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/$/, '');
+const KV_TOKEN = (process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+const SUPABASE_URL = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim().replace(/\/$/, '');
+const SUPABASE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 const SYNC_KEY = 'smart_control_central_sync_v1';
 
 export function hasPersistentDatabase(): boolean {
@@ -79,9 +79,14 @@ export async function readSyncStore(): Promise<SyncStore | undefined> {
       if (res.ok) {
         const json = (await res.json()) as { result?: string | SyncStore | null };
         if (json.result) {
-          const parsed = typeof json.result === 'string' ? (JSON.parse(json.result) as SyncStore) : json.result;
-          globalThis.__smartControlSyncStore = parsed;
-          return parsed;
+          let parsed: unknown = typeof json.result === 'string' ? JSON.parse(json.result) : json.result;
+          if (typeof parsed === 'string') {
+            parsed = JSON.parse(parsed);
+          }
+          if (parsed && typeof parsed === 'object' && typeof (parsed as SyncStore).timestamp === 'number') {
+            globalThis.__smartControlSyncStore = parsed as SyncStore;
+            return parsed as SyncStore;
+          }
         }
       }
     } catch (err) {
@@ -119,13 +124,13 @@ export async function writeSyncStore(store: SyncStore): Promise<void> {
 
   if (KV_URL && KV_TOKEN) {
     try {
-      await fetch(`${KV_URL}/set/${SYNC_KEY}`, {
+      await fetch(`${KV_URL}`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${KV_TOKEN}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify(JSON.stringify(store))
+        body: JSON.stringify(['SET', SYNC_KEY, JSON.stringify(store)])
       });
     } catch (err) {
       console.warn('KV write failed:', err);
