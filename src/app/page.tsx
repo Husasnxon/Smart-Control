@@ -2645,7 +2645,9 @@ export default function Home() {
 
     const uniqueImportedList = Array.from(importedKeyMap.values());
 
-    // 2. Merge / Update against existing warehouse products
+    // 2. Merge / Update against existing warehouse products (branch-aware!)
+    const targetBranchId = currentBranch && currentBranch.id !== 'all' ? currentBranch.id : defaultBranchId;
+    const targetBranchName = currentBranch && currentBranch.id !== 'all' ? currentBranch.name : (branches.find(b => b.id === defaultBranchId)?.name || 'Asosiy Ombor');
     const workingProducts = [...products];
     let addedCount = 0;
     let updatedCount = 0;
@@ -2662,20 +2664,36 @@ export default function Home() {
       });
 
       if (existingIdx !== -1) {
-        // MATCH FOUND! Avoid duplicate entry
+        // MATCH FOUND! Avoid duplicate entry & update active branch stock cleanly
         const existing = workingProducts[existingIdx];
-        const mergedSerials = Array.from(new Set([...(existing.serialNumbers || []), ...(newP.serialNumbers || [])]));
-        
-        let newStock = existing.stockQuantity;
-        if (existing.isService) {
-          newStock = 9999;
-        } else if (existing.hasSerialNumber || newP.hasSerialNumber) {
-          newStock = mergedSerials.length;
-        } else if (mode === 'merge') {
-          newStock = existing.stockQuantity + newP.stockQuantity;
-        } else {
-          newStock = newP.stockQuantity > 0 ? (existing.stockQuantity > 0 ? existing.stockQuantity + newP.stockQuantity : newP.stockQuantity) : existing.stockQuantity;
+        const nextBranchStocks = { ...(existing.branchStocks || {}) };
+        if (Object.keys(nextBranchStocks).length === 0 && (existing.stockQuantity || 0) > 0) {
+          nextBranchStocks[existing.branchId || defaultBranchId] = existing.stockQuantity || 0;
         }
+
+        const nextBranchSerials = { ...(existing.branchSerials || {}) };
+        if (Object.keys(nextBranchSerials).length === 0 && existing.serialNumbers && existing.serialNumbers.length > 0) {
+          nextBranchSerials[existing.branchId || defaultBranchId] = [...existing.serialNumbers];
+        }
+
+        const existingBranchQty = nextBranchStocks[targetBranchId] || 0;
+        const incomingQty = Math.max(0, newP.stockQuantity || 0);
+        const existingBranchSn = nextBranchSerials[targetBranchId] || [];
+        const mergedBranchSn = Array.from(new Set([...existingBranchSn, ...(newP.serialNumbers || [])]));
+
+        if (!existing.isService) {
+          const updatedBranchQty = mode === 'merge'
+            ? existingBranchQty + incomingQty
+            : (incomingQty > 0 ? incomingQty : existingBranchQty);
+          nextBranchStocks[targetBranchId] = Math.max(updatedBranchQty, mergedBranchSn.length);
+          if (mergedBranchSn.length > 0) {
+            nextBranchSerials[targetBranchId] = mergedBranchSn;
+          }
+        }
+
+        const allBranchSerials = Array.from(new Set(Object.values(nextBranchSerials).flat()));
+        const totalAllBranches = Object.values(nextBranchStocks).reduce((s, v) => s + Math.max(0, v || 0), 0);
+        const finalStock = existing.isService ? 9999 : Math.max(totalAllBranches, allBranchSerials.length);
 
         workingProducts[existingIdx] = {
           ...existing,
@@ -2686,14 +2704,26 @@ export default function Home() {
           retailPrice: newP.retailPrice > 0 ? newP.retailPrice : existing.retailPrice,
           retailPriceUSD: (newP.retailPriceUSD && newP.retailPriceUSD > 0) ? newP.retailPriceUSD : existing.retailPriceUSD,
           wholesalePrice: (newP.wholesalePrice && newP.wholesalePrice > 0) ? newP.wholesalePrice : existing.wholesalePrice,
-          stockQuantity: newStock,
+          stockQuantity: finalStock,
           hasSerialNumber: existing.hasSerialNumber || newP.hasSerialNumber,
-          serialNumbers: mergedSerials.length > 0 ? mergedSerials : existing.serialNumbers,
+          serialNumbers: allBranchSerials.length > 0 ? allBranchSerials : existing.serialNumbers,
+          branchStocks: existing.isService ? undefined : nextBranchStocks,
+          branchSerials: existing.isService ? undefined : (Object.keys(nextBranchSerials).length > 0 ? nextBranchSerials : existing.branchSerials),
           warrantyMonths: newP.warrantyMonths || existing.warrantyMonths
         };
         updatedCount++;
       } else {
-        workingProducts.unshift(newP);
+        const incomingQty = Math.max(0, newP.stockQuantity || 0);
+        const incomingSn = newP.serialNumbers || [];
+        const finalQty = newP.isService ? 9999 : Math.max(incomingQty, incomingSn.length);
+        workingProducts.unshift({
+          ...newP,
+          stockQuantity: finalQty,
+          branchId: targetBranchId,
+          branchName: targetBranchName,
+          branchStocks: newP.isService ? undefined : { [targetBranchId]: finalQty },
+          branchSerials: !newP.isService && incomingSn.length > 0 ? { [targetBranchId]: incomingSn } : undefined
+        });
         addedCount++;
       }
     }
