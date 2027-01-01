@@ -120,7 +120,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   currentUser = null
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'stock' | 'products' | 'purchases' | 'transfers' | 'supplier_payments' | 'audit'>('stock');
-  const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'low_stock' | 'out_of_stock' | 'has_serial'>('all');
+  const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'low_stock' | 'out_of_stock' | 'has_serial'>('in_stock');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Barchasi');
 
@@ -363,7 +363,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
       if (!matchCat || !matchSearch) return false;
 
       if (stockFilter === 'in_stock') {
-        return p.isService || p.stockQuantity > 0;
+        return !p.isService && p.stockQuantity > 0;
       }
       if (stockFilter === 'low_stock') {
         return !p.isService && p.stockQuantity > 0 && p.stockQuantity <= p.minStockAlert;
@@ -408,7 +408,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   }, [products]);
 
   const inStockCount = useMemo(() => {
-    return products.filter(p => p.isService || p.stockQuantity > 0).length;
+    return products.filter(p => !p.isService && p.stockQuantity > 0).length;
   }, [products]);
 
   const serializedProductsCount = useMemo(() => {
