@@ -1046,7 +1046,9 @@ export default function Home() {
           if (remote.products && !isLocalRecentlyMutated('products')) {
             const localRawProd = typeof window !== 'undefined' ? localStorage.getItem('sc_products') : null;
             const localHasProds = localRawProd && localRawProd !== '[]';
-            if (remote.products.length === 0 && localHasProds && !force) {
+            const remotePhysicalStock = remote.products.reduce((s, p) => s + (p.isService ? 0 : (p.stockQuantity || 0)), 0);
+            const localPhysicalStock = products.reduce((s, p) => s + (p.isService ? 0 : (p.stockQuantity || 0)), 0);
+            if ((remote.products.length === 0 && localHasProds) || (remotePhysicalStock <= 2 && localPhysicalStock > 5)) {
               pushDataToCloudRef.current?.();
             } else {
               const allDelProds = new Set([...deletedProductIds, ...(remote.deletedProductIds || [])]);
@@ -1137,7 +1139,7 @@ export default function Home() {
           if (remote.purchases && !isLocalRecentlyMutated('purchases')) {
             const localRawPurch = typeof window !== 'undefined' ? localStorage.getItem('sc_purchases') : null;
             const localHasPurch = localRawPurch && localRawPurch !== '[]';
-            if (remote.purchases.length === 0 && localHasPurch && !force) {
+            if (remote.purchases.length === 0 && localHasPurch) {
               pushDataToCloudRef.current?.();
             } else {
               const allDelPurch = new Set([...deletedPurchaseIds, ...(remote.deletedPurchaseIds || [])]);
